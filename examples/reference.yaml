@@ -134,13 +134,18 @@ report:
   apply_success: true
 
   # Reports of failed runs include the logs of up to max_log_jobs failed
-  # jobs: the logs of the job's failed tests, or the last log_lines lines
-  # of the job's log when no failed tests are found.  The log of each
-  # test is cut after max_test_lines lines, the logs of each job after
-  # max_job_lines lines and the whole report after max_lines lines, with
-  # a note of how many lines were left out.  Reports of patches that fail
-  # to apply, with the git am output and the diff of the conflicts, are
-  # cut after max_lines lines too.
+  # jobs.  A job with error annotations titled
+  # workflows.warning_annotation, like the checkpatch workflows, gets the
+  # messages of those annotations instead of its log; they are only cut
+  # with the whole report, after max_lines lines.  Other jobs get the
+  # logs of their failed tests, or the last log_lines lines of their log
+  # when no failed tests are found.  The log of each test is cut after
+  # max_test_lines lines, the logs of each job after max_job_lines lines
+  # and the whole report after max_lines lines, with a note of how many
+  # lines were left out.  The warnings in reports of runs that passed
+  # with warnings, and reports of patches that fail to apply, with the
+  # git am output and the diff of the conflicts, are cut the same way as
+  # the whole report.
   max_log_jobs: 5
   max_lines: 300
   max_job_lines: 100
@@ -379,9 +384,14 @@ workflows:
   # annotations with this title, e.g. from
   #   echo "::warning title=leadtest::2 lines are too long"
   # Their messages are included in the report.  This lets a workflow
-  # pass with warnings, like checkpatch in fork-workflows/.  Reading the
+  # pass with warnings, like checkpatch in fork-workflows/.  The report of
+  # a failed job carries the messages of its error annotations with this
+  # title, e.g. from
+  #   echo "::error title=leadtest::ERROR: Line is too long"
+  # instead of its log.  Either way the messages are cut to
+  # report.max_lines lines and 20000 characters.  Reading the
   # annotations needs the Checks permission of the GitHub App (see
-  # SETUP.rst).  Empty disables it.
+  # SETUP.rst).  Empty disables both.
   warning_annotation: leadtest
 
 rechecks:
