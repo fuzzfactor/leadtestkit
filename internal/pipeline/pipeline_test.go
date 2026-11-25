@@ -141,6 +141,21 @@ func TestApplyFailure(t *testing.T) {
 	}
 }
 
+func TestApplyFailureIsCapped(t *testing.T) {
+	e := newEnv(t, "")
+	e.p.Cfg.Report.MaxLines = 2
+	base := &state.Base{Branch: "main", SHA: "0123456789abcdef"}
+	got := e.p.applyFailure(base, "lorem\nipsum\ndolor\nsit")
+	want := "Failed to apply on top of main (0123456789ab):\n\n" +
+		"lorem\nipsum\n... 2 more lines."
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := e.p.applyFailure(base, "lorem\nipsum"); !strings.HasSuffix(got, "\n\nlorem\nipsum") {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestTransientErrorsAreRetried(t *testing.T) {
 	e := newEnv(t, "")
 	e.pw.addSeries(9, 1, "lorem", e.now)

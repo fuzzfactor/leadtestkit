@@ -138,7 +138,9 @@ report:
   # of the job's log when no failed tests are found.  The log of each
   # test is cut after max_test_lines lines, the logs of each job after
   # max_job_lines lines and the whole report after max_lines lines, with
-  # a note of how many lines were left out.
+  # a note of how many lines were left out.  Reports of patches that fail
+  # to apply, with the git am output and the diff of the conflicts, are
+  # cut after max_lines lines too.
   max_log_jobs: 5
   max_lines: 300
   max_job_lines: 100

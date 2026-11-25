@@ -136,9 +136,45 @@ func TestApplyFailure(t *testing.T) {
 	if err != nil || failed != 0 || len(shas) != 0 || out == "" {
 		t.Fatalf("shas=%v failed=%d out=%q err=%v", shas, failed, out, err)
 	}
+	// Without a three-way merge there are no conflicts to show.
+	if strings.Contains(out, diffHeading) {
+		t.Errorf("out=%q", out)
+	}
 	// The repository must be usable again after a failure.
 	shas, failed, out, err = w.Apply(ctx, base, patches[:2])
 	if err != nil || failed != -1 || len(shas) != 2 {
+		t.Fatalf("second apply: shas=%v failed=%d out=%q err=%v", shas, failed, out, err)
+	}
+}
+
+func TestApplyConflict(t *testing.T) {
+	upstream, test, patches := setup(t)
+	ctx := context.Background()
+	w := newWork(t, test)
+	// Settings of the operator must not change the diff in reports.
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	write(t, config, "[color]\n\tui = always\n[diff]\n\texternal = false\n")
+	w.Git.Env = []string{"GIT_CONFIG_GLOBAL=" + config}
+	old, _ := w.Resolve(ctx, upstream, "main")
+	clone := filepath.Join(t.TempDir(), "clone")
+	run(t, "", "clone", "-q", upstream, clone)
+	write(t, filepath.Join(clone, "lorem.txt"), "lorem\nipsum\namet\n")
+	run(t, clone, "commit", "-qam", "lorem: Add amet.")
+	run(t, clone, "push", "-q", "origin", "main")
+	base, _ := w.Resolve(ctx, upstream, "main")
+	shas, failed, out, err := w.Apply(ctx, base, patches[:1])
+	if err != nil || failed != 0 || len(shas) != 0 {
+		t.Fatalf("shas=%v failed=%d out=%q err=%v", shas, failed, out, err)
+	}
+	conflict := strings.Index(out, "CONFLICT (content): Merge conflict in lorem.txt")
+	heading := strings.Index(out, diffHeading)
+	if conflict < 0 || heading < conflict || !strings.Contains(out[heading:], "<<<<<<<") ||
+		strings.Contains(out, "hint:") || strings.Contains(out, "\x1b[") {
+		t.Errorf("out=%q", out)
+	}
+	// The repository must be usable again after a conflict.
+	if shas, failed, out, err = w.Apply(ctx, old, patches[:1]); err != nil ||
+		failed != -1 || len(shas) != 1 {
 		t.Fatalf("second apply: shas=%v failed=%d out=%q err=%v", shas, failed, out, err)
 	}
 }

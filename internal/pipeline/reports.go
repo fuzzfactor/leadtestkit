@@ -632,6 +632,20 @@ func splitLines(text string) []string {
 // characters if maxChars is positive, without cutting a line, and notes
 // how many lines it left out.  The result has no final newline.
 func capLog(text string, maxLines, maxChars int) string {
+	kept, more := capLines(text, maxLines, maxChars)
+	if more == 0 {
+		return kept
+	}
+	if kept != "" {
+		kept += "\n"
+	}
+	return kept + fmt.Sprintf("... %s, see the workflow run.",
+		plural(more, "more line"))
+}
+
+// capLines is capLog without the note: it returns the lines kept and
+// how many it left out.
+func capLines(text string, maxLines, maxChars int) (string, int) {
 	ls := splitLines(text)
 	keep, size := 0, 0
 	for keep < len(ls) && keep < maxLines {
@@ -641,12 +655,7 @@ func capLog(text string, maxLines, maxChars int) string {
 		}
 		keep++
 	}
-	kept := ls[:keep]
-	if keep < len(ls) {
-		kept = append(kept, fmt.Sprintf("... %s, see the workflow run.",
-			plural(len(ls)-keep, "more line")))
-	}
-	return strings.Join(kept, "\n")
+	return strings.Join(ls[:keep], "\n"), len(ls) - keep
 }
 
 func logTail(log string, n int) string {

@@ -573,9 +573,9 @@ func (p *Pipeline) prepare(ctx context.Context, s *state.Series) {
 			p.warnf("%s: failed to apply on %s at %s:\n%s",
 				patchName(pt), base.Branch, short(base.SHA), output)
 			pt.Status = state.PatchApplyFailed
-			p.notePatch(pt, "apply-failed", "%s", applyFailure(base, output))
+			p.notePatch(pt, "apply-failed", "%s", p.applyFailure(base, output))
 			pt.Runs = append(pt.Runs,
-				p.applyRun(state.ResultFail, applyFailure(base, output)))
+				p.applyRun(state.ResultFail, p.applyFailure(base, output)))
 		default:
 			p.infof("%s: not applied because an earlier patch failed.", patchName(pt))
 			pt.Status = state.PatchNotApplied
@@ -668,10 +668,12 @@ func short(sha string) string {
 	return sha
 }
 
-func applyFailure(base *state.Base, output string) string {
-	const maxDetails = 4000
-	if len(output) > maxDetails {
-		output = "...\n" + output[len(output)-maxDetails:]
+// applyFailure reports a patch that failed to apply, with the git am
+// output cut like the logs of failed runs.
+func (p *Pipeline) applyFailure(base *state.Base, output string) string {
+	output, more := capLines(output, p.Cfg.Report.MaxLines, maxReportChars)
+	if more > 0 {
+		output += fmt.Sprintf("\n... %s.", plural(more, "more line"))
 	}
 	return fmt.Sprintf("Failed to apply on top of %s (%s):\n\n%s", base.Branch,
 		short(base.SHA), output)
