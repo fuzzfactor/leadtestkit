@@ -73,6 +73,25 @@ func TestComposeOVS(t *testing.T) {
 	}
 }
 
+func TestComposeWorkflowInSubject(t *testing.T) {
+	in := baseInput()
+	in.Workflow = "Build and Test"
+	e, err := Compose(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _ := split(t, e)
+	want := "Subject: |fail| 'Build and Test' pw2052 [lorem-dev,v2,1/3] ipsum: Dolor sit.\r\n"
+	if !strings.Contains(head, want) {
+		t.Errorf("headers missing %q:\n%s", want, head)
+	}
+	parsed, err := Parse("|fail| 'Build and Test' pw2052 x", "Test-Label: l\nTest-Status: fail\n",
+		nil, "pw.example.org", false)
+	if err != nil || parsed.PatchID != 2052 {
+		t.Errorf("Parse = %+v, %v; want patch 2052", parsed, err)
+	}
+}
+
 func TestComposeDPDKFieldsWithinFirstLines(t *testing.T) {
 	in := baseInput()
 	in.Style = StyleDPDK
