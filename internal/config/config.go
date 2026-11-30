@@ -110,7 +110,7 @@ type TestRepo struct {
 
 // LogFormats are the job log formats that can be given in
 // report.workflow_logs_format.
-var LogFormats = []string{"ginkgo"}
+var LogFormats = []string{"ginkgo", "autotest"}
 
 type Report struct {
 	// Style is "ovs" (patchwork state names) or "dpdk" (upper case).

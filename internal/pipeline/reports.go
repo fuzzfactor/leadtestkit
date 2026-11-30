@@ -626,7 +626,11 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 					plural(len(withLogs)-k, "more failed test"))
 				break
 			}
-			b.WriteString(t.Name + "\n" + capLog(t.Log, rp.MaxTestLines, 0) + "\n")
+			lg := capLog(t.Log, rp.MaxTestLines, 0)
+			if t.Tail {
+				lg = capLogEnd(t.Log, rp.MaxTestLines)
+			}
+			b.WriteString(t.Name + "\n" + lg + "\n")
 		}
 	}
 	report := capLog(b.String(), rp.MaxLines, maxReportChars) + "\n"
@@ -642,12 +646,16 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 type failedTest struct {
 	Name string
 	Log  string
+	// Tail keeps the end of a long Log, where it has the error, instead
+	// of its beginning.
+	Tail bool
 }
 
 // logParsers find the failed tests in a job log, cut by failedStep, for
 // each format in config.LogFormats.
 var logParsers = map[string]func(log string) []failedTest{
-	"ginkgo": ginkgoTests,
+	"ginkgo":   ginkgoTests,
+	"autotest": autotestTests,
 }
 
 // logParser returns the parser of the logs of workflow, or nil if
@@ -746,6 +754,18 @@ func cleanLines(text string) string {
 }
 
 // logTail returns the last n lines of log, cleaned.
+// capLogEnd keeps the last maxLines lines of text and notes how many
+// lines it left out before them.  The result has no final newline.
+func capLogEnd(text string, maxLines int) string {
+	ls := splitLines(text)
+	if len(ls) <= maxLines {
+		return strings.Join(ls, "\n")
+	}
+	return fmt.Sprintf("... %s, see the workflow run.\n",
+		plural(len(ls)-maxLines, "earlier line")) +
+		strings.Join(ls[len(ls)-maxLines:], "\n")
+}
+
 func logTail(log string, n int) string {
 	log = strings.TrimRight(log, "\r\n")
 	start := len(log)

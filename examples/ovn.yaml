@@ -37,6 +37,7 @@ report:
   # List the failed tests of these workflows in reports.
   workflow_logs_format:
     ovn-kubernetes: ginkgo
+    Build and Test: autotest
 
 archive:
   reports_url: https://mail.openvswitch.org/pipermail/ovs-build/

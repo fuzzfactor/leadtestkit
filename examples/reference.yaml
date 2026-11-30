@@ -143,8 +143,17 @@ report:
   #
   #   workflow_logs_format:
   #     ovn-kubernetes: ginkgo
+  #     Build and Test: autotest
   #
   # The formats are:
+  #
+  # - autotest: Autotest test suites, like "make check" of OVS and OVN,
+  #   when the job prints tests/testsuite.log after the tests fail.  The
+  #   failed tests are those of its "Summary of the failures" (failed
+  #   tests and unexpected passes), from every test suite the job ran,
+  #   and the log of each is its part of "Detailed failed tests".  The
+  #   error is at the end of those logs, so a long one keeps its last
+  #   max_test_lines lines, after a note on how many lines came before.
   #
   # - ginkgo: Ginkgo test suites, like the e2e tests of ovn-kubernetes.
   #   The failed specs are those of the "Summarizing N Failures:" list at
