@@ -239,3 +239,59 @@ build 10
 		t.Errorf("failureLogs of a workflow without a format =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestFailureLogsShowsTestLogsOnce(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, "")
+	e.gh.jobs[77] = []gh.Job{
+		{ID: 100, Name: "lorem job", Conclusion: "failure"},
+		{ID: 101, Name: "ipsum job", Conclusion: "failure"},
+		{ID: 102, Name: "dolor job", Conclusion: "failure"},
+	}
+	e.gh.logs[100] = "lorem ipsum"
+	e.gh.logs[101] = "lorem ipsum dolor"
+	e.gh.logs[102] = "lorem"
+	setLogParser(t, e, "lorem tests", func(log string) []failedTest {
+		var tests []failedTest
+		for _, name := range strings.Fields(log) {
+			tests = append(tests, failedTest{Name: name, Log: name + " log"})
+		}
+		return tests
+	})
+	got, err := e.p.failureLogs(ctx, &state.Run{ID: 77, Workflow: "lorem tests"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `Failed jobs:
+  lorem job: failure
+  ipsum job: failure
+  dolor job: failure
+
+Failed tests in "lorem job":
+  lorem
+  ipsum
+
+lorem
+lorem log
+ipsum
+ipsum log
+
+Failed tests in "ipsum job":
+  lorem
+  ipsum
+  dolor
+
+Skipping the logs of already shown tests lorem, ipsum.
+
+dolor
+dolor log
+
+Failed tests in "dolor job":
+  lorem
+
+Skipping the log of already shown test lorem.
+`
+	if got != want {
+		t.Errorf("failureLogs =\n%s\nwant\n%s", got, want)
+	}
+}

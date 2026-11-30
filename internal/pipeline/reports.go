@@ -566,6 +566,7 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 	}
 	rp := p.Cfg.Report
 	omitted := 0
+	shown := map[string]bool{}
 	for i, j := range failed {
 		if i >= rp.MaxLogJobs {
 			omitted = len(failed) - i
@@ -612,10 +613,22 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 			b.WriteString("  " + t.Name + "\n")
 		}
 		var withLogs []failedTest
+		var skipped []string
 		for _, t := range tests {
-			if t.Log != "" {
+			if t.Log != "" && shown[t.Name] {
+				skipped = append(skipped, t.Name)
+			} else if t.Log != "" {
 				withLogs = append(withLogs, t)
 			}
+		}
+		switch {
+		case len(skipped) == 1:
+			fmt.Fprintf(&b, "\nSkipping the log of already shown test %s.\n", skipped[0])
+		case len(skipped) > 3:
+			fmt.Fprintf(&b, "\nSkipping the logs of %d already shown tests.\n", len(skipped))
+		case len(skipped) > 1:
+			fmt.Fprintf(&b, "\nSkipping the logs of already shown tests %s.\n",
+				strings.Join(skipped, ", "))
 		}
 		for k, t := range withLogs {
 			if k == 0 {
@@ -631,6 +644,7 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 				lg = capLogEnd(t.Log, rp.MaxTestLines)
 			}
 			b.WriteString(t.Name + "\n" + lg + "\n")
+			shown[t.Name] = true
 		}
 	}
 	report := capLog(b.String(), rp.MaxLines, maxReportChars) + "\n"

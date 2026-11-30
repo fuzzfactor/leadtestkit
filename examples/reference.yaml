@@ -200,6 +200,10 @@ report:
   #   4 x 25 = 100 log lines, and about 160 lines in all with a full list
   #   of 50 names.
   #
+  #   A test's log is shown only once per report: when the same test
+  #   fails in several jobs, the later jobs list its name, say its log
+  #   is skipped, and don't count it toward their max_tests.
+  #
   # - Otherwise (no format, or no failed tests found in the log, as when
   #   the build fails before the tests run):
   #
