@@ -170,6 +170,10 @@ func (w *WorkRepo) Apply(
 
 	g := *w.Git
 	g.Env = append(append([]string(nil), g.Env...), w.env()...)
+	// git am's hints on resolving a conflict by hand don't belong in
+	// reports.
+	noConflictHints := "advice.mergeConflict=false"
+	noWorkDirHints := "advice.amWorkDir=false"
 	var shas []string
 	for i, m := range mboxes {
 		w.Git.log().Info(fmt.Sprintf("Applying email %d of %d with git am.",
@@ -182,7 +186,8 @@ func (w *WorkRepo) Apply(
 		if err != nil {
 			return shas, -1, "", err
 		}
-		if _, err := g.Run(ctx, "am", "-q", "-3", "--no-gpg-sign", file); err != nil {
+		if _, err := g.Run(ctx, "-c", noConflictHints, "-c", noWorkDirHints,
+			"am", "-q", "-3", "--no-gpg-sign", file); err != nil {
 			var gerr *Error
 			if !errors.As(err, &gerr) {
 				return shas, -1, "", err

@@ -143,6 +143,22 @@ func TestApplyFailure(t *testing.T) {
 	}
 }
 
+// The output of a failed git am goes into reports, so it must not have
+// git's hints about resolving the conflict by hand.
+func TestApplyFailureHasNoHints(t *testing.T) {
+	upstream, test, patches := setup(t)
+	ctx := context.Background()
+	w := newWork(t, test)
+	base, _ := w.Resolve(ctx, upstream, "main")
+	_, failed, out, err := w.Apply(ctx, base, patches[2:])
+	if err != nil || failed != 0 {
+		t.Fatalf("failed=%d out=%q err=%v", failed, out, err)
+	}
+	if strings.Contains(out, "hint:") {
+		t.Errorf("git am output has hints:\n%s", out)
+	}
+}
+
 // git am applies a patch whose change is already there without a
 // commit, and without an error.
 func TestApplyAlreadyApplied(t *testing.T) {
