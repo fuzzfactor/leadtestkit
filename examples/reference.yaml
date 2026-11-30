@@ -133,10 +133,17 @@ report:
   # Email a report for every patch that applied, not only for failures.
   apply_success: true
 
-  # Reports of failed runs include the last log_lines lines of up to
-  # max_log_jobs failed jobs.
-  log_lines: 25
+  # Reports of failed runs include the logs of up to max_log_jobs failed
+  # jobs: the logs of the job's failed tests, or the last log_lines lines
+  # of the job's log when no failed tests are found.  The log of each
+  # test is cut after max_test_lines lines, the logs of each job after
+  # max_job_lines lines and the whole report after max_lines lines, with
+  # a note of how many lines were left out.
   max_log_jobs: 5
+  max_lines: 300
+  max_job_lines: 100
+  max_test_lines: 25
+  log_lines: 25
 
   # Right-hand side of generated Message-IDs.  Empty means the domain
   # of the LEADTEST_SMTP_USERNAME address.

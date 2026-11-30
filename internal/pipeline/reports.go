@@ -527,6 +527,9 @@ func (a *mailAddress) String() string {
 
 var logTimestampRe = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z `)
 
+// maxReportChars limits the logs in a report in case of very long lines.
+const maxReportChars = 20000
+
 func (p *Pipeline) failureLogs(ctx context.Context, runID int64) (string, error) {
 	p.infof("Fetching failed-job details and log excerpts for GitHub run %d.", runID)
 	jobs, err := p.gh().Jobs(ctx, runID)
@@ -559,25 +562,91 @@ func (p *Pipeline) failureLogs(ctx context.Context, runID int64) (string, error)
 			fmt.Fprintf(&b, "  %s: %s\n", j.Name, j.Conclusion)
 		}
 	}
-	maxJobs := p.Cfg.Report.MaxLogJobs
+	rp := p.Cfg.Report
+	omitted := 0
 	for i, j := range failed {
-		if i >= maxJobs {
+		if i >= rp.MaxLogJobs {
+			omitted = len(failed) - i
 			p.infof("Run %d: logs limited to %d failed jobs; omitting %d more.",
-				runID, maxJobs, len(failed)-maxJobs)
-			fmt.Fprintf(&b, "\nLogs of %d more failed jobs are not included.\n",
-				len(failed)-maxJobs)
+				runID, rp.MaxLogJobs, omitted)
 			break
 		}
-		p.infof("Fetching log tail for failed job %d (%s) in run %d.", j.ID, j.Name, runID)
+		if len(splitLines(b.String())) >= rp.MaxLines || b.Len() >= maxReportChars {
+			omitted = len(failed) - i
+			p.infof("Run %d: report is full; omitting the logs of %d more failed jobs.",
+				runID, omitted)
+			break
+		}
+		p.infof("Fetching log for failed job %d (%s) in run %d.", j.ID, j.Name, runID)
 		log, err := p.gh().JobLog(ctx, j.ID)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "\nLast %d log lines of %q:\n", p.Cfg.Report.LogLines, j.Name)
-		b.WriteString(logTail(log, p.Cfg.Report.LogLines))
-		b.WriteString("\n")
+		var jb strings.Builder
+		if tests := failedTests(log); len(tests) > 0 {
+			fmt.Fprintf(&jb, "Failed tests in %q:\n", j.Name)
+			for _, t := range tests {
+				jb.WriteString(t.Name + "\n")
+				if t.Log != "" {
+					jb.WriteString(capLog(t.Log, rp.MaxTestLines, 0) + "\n")
+				}
+			}
+		} else {
+			fmt.Fprintf(&jb, "Last %d log lines of %q:\n", rp.LogLines, j.Name)
+			jb.WriteString(logTail(log, rp.LogLines) + "\n")
+		}
+		b.WriteString("\n" + capLog(jb.String(), rp.MaxJobLines, 0) + "\n")
 	}
-	return b.String(), nil
+	report := capLog(b.String(), rp.MaxLines, maxReportChars) + "\n"
+	if omitted > 0 {
+		report += fmt.Sprintf("\nThe logs of %s are not included.\n",
+			plural(omitted, "more failed job"))
+	}
+	return report, nil
+}
+
+// A failedTest is a failed test found in a job log, with the part of
+// the log that tells why it failed, if any.
+type failedTest struct {
+	Name string
+	Log  string
+}
+
+// testParsers find the failed tests in a job log.
+var testParsers []func(log string) []failedTest
+
+func failedTests(log string) []failedTest {
+	for _, parse := range testParsers {
+		if tests := parse(log); len(tests) > 0 {
+			return tests
+		}
+	}
+	return nil
+}
+
+func splitLines(text string) []string {
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}
+
+// capLog keeps the first maxLines lines of text, and the first maxChars
+// characters if maxChars is positive, without cutting a line, and notes
+// how many lines it left out.  The result has no final newline.
+func capLog(text string, maxLines, maxChars int) string {
+	ls := splitLines(text)
+	keep, size := 0, 0
+	for keep < len(ls) && keep < maxLines {
+		size += len(ls[keep]) + 1
+		if maxChars > 0 && size > maxChars {
+			break
+		}
+		keep++
+	}
+	kept := ls[:keep]
+	if keep < len(ls) {
+		kept = append(kept, fmt.Sprintf("... %s, see the workflow run.",
+			plural(len(ls)-keep, "more line")))
+	}
+	return strings.Join(kept, "\n")
 }
 
 func logTail(log string, n int) string {

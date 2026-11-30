@@ -122,8 +122,12 @@ type Report struct {
 	// "both" or "off".
 	Pending      string `yaml:"pending"`
 	ApplySuccess bool   `yaml:"apply_success"`
-	LogLines     int    `yaml:"log_lines"`
-	MaxLogJobs   int    `yaml:"max_log_jobs"`
+	// Limits on the logs in reports of failed runs.
+	MaxLogJobs   int `yaml:"max_log_jobs"`
+	MaxLines     int `yaml:"max_lines"`
+	MaxJobLines  int `yaml:"max_job_lines"`
+	MaxTestLines int `yaml:"max_test_lines"`
+	LogLines     int `yaml:"log_lines"`
 	// MessageIDDomain is the right-hand side of generated Message-IDs.
 	MessageIDDomain string `yaml:"message_id_domain"`
 }
@@ -331,8 +335,11 @@ func defaults() Config {
 			Reply:        Reply{Mode: "on-failure"},
 			Pending:      "both",
 			ApplySuccess: true,
-			LogLines:     25,
 			MaxLogJobs:   5,
+			MaxLines:     300,
+			MaxJobLines:  100,
+			MaxTestLines: 25,
+			LogLines:     25,
 		},
 		Archive: Archive{
 			MinDelay:       Duration(time.Second),
@@ -743,6 +750,12 @@ func (c *Config) validate() error {
 	}
 	if l.PerAuthorMaxShare <= 0 || l.PerAuthorMaxShare > 1 {
 		add("limits.per_author_max_share must be in (0, 1]")
+	}
+	rp := c.Report
+	if rp.MaxLogJobs < 1 || rp.MaxLines < 1 || rp.MaxJobLines < 1 || rp.MaxTestLines < 1 ||
+		rp.LogLines < 1 {
+		add("report: max_log_jobs, max_lines, max_job_lines, max_test_lines and " +
+			"log_lines must be >= 1")
 	}
 	if c.Runner.LoopInterval <= 0 || c.Runner.LoopDuration < 0 {
 		add("runner: loop_interval must be positive")
