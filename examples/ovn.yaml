@@ -34,6 +34,9 @@ report:
     # Answers from submitters go to ovs-dev.
     reply_to: ovs-dev@openvswitch.org
   pending: check
+  # List the failed tests of these workflows in reports.
+  workflow_logs_format:
+    ovn-kubernetes: ginkgo
 
 archive:
   reports_url: https://mail.openvswitch.org/pipermail/ovs-build/

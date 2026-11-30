@@ -135,11 +135,22 @@ report:
 
   # Format of the job logs of each workflow, by workflow name (as in
   # the Test-Label, ignoring case), used to list the failed tests and
-  # show their logs in reports of failed runs.  No format is available
-  # yet.  The jobs of a workflow that is not listed, or whose log has no
-  # failed tests in its format (for example when the build failed), get
-  # the last log_lines lines of their log instead.  Leave it empty, the
-  # default, to always report the last log_lines lines of every job.
+  # show their logs in reports of failed runs.  The jobs of a workflow
+  # that is not listed, or whose log has no failed tests in its format
+  # (for example when the build failed), get the last log_lines lines of
+  # their log instead.  Leave it empty, the default, to always report
+  # the last log_lines lines of every job.  For example:
+  #
+  #   workflow_logs_format:
+  #     ovn-kubernetes: ginkgo
+  #
+  # The formats are:
+  #
+  # - ginkgo: Ginkgo test suites, like the e2e tests of ovn-kubernetes.
+  #   The failed specs are those of the "Summarizing N Failures:" list at
+  #   the end of the suite, and the log of each is the report Ginkgo
+  #   printed when it failed, with its error.  Go unit tests that run in
+  #   the same job are not looked at.
   workflow_logs_format: {}
 
   # Limits on the logs in reports of failed runs.  All of them are

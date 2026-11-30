@@ -646,7 +646,9 @@ type failedTest struct {
 
 // logParsers find the failed tests in a job log, cut by failedStep, for
 // each format in config.LogFormats.
-var logParsers = map[string]func(log string) []failedTest{}
+var logParsers = map[string]func(log string) []failedTest{
+	"ginkgo": ginkgoTests,
+}
 
 // logParser returns the parser of the logs of workflow, or nil if
 // report.workflow_logs_format gives it none.
@@ -714,6 +716,20 @@ func failedStep(log string) string {
 		return log[:end+i+1]
 	}
 	return log
+}
+
+// lineStart returns the start of the line of text that has text[i].
+func lineStart(text string, i int) int {
+	return strings.LastIndexByte(text[:i], '\n') + 1
+}
+
+// lineEnd returns the end of the line of text that has text[i], after
+// its newline.
+func lineEnd(text string, i int) int {
+	if k := strings.IndexByte(text[i:], '\n'); k >= 0 {
+		return i + k + 1
+	}
+	return len(text)
 }
 
 var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
