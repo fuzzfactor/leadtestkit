@@ -598,7 +598,7 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 		}
 		if len(tests) == 0 {
 			fmt.Fprintf(&b, "\nLast %d log lines of %q:\n", rp.LogLines, j.Name)
-			b.WriteString(capLog(logTail(log, rp.LogLines), rp.MaxJobLines, 0) + "\n")
+			b.WriteString(logTail(log, rp.LogLines) + "\n")
 			continue
 		}
 		fmt.Fprintf(&b, "\nFailed tests in %q:\n", j.Name)
@@ -610,14 +610,22 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 			}
 			b.WriteString("  " + t.Name + "\n")
 		}
-		var tb strings.Builder
+		var withLogs []failedTest
 		for _, t := range tests {
 			if t.Log != "" {
-				tb.WriteString(t.Name + "\n" + capLog(t.Log, rp.MaxTestLines, 0) + "\n")
+				withLogs = append(withLogs, t)
 			}
 		}
-		if tb.Len() > 0 {
-			b.WriteString("\n" + capLog(tb.String(), rp.MaxJobLines, 0) + "\n")
+		for k, t := range withLogs {
+			if k == 0 {
+				b.WriteString("\n")
+			}
+			if k >= rp.MaxTests {
+				fmt.Fprintf(&b, "... %s, see the workflow run.\n",
+					plural(len(withLogs)-k, "more failed test"))
+				break
+			}
+			b.WriteString(t.Name + "\n" + capLog(t.Log, rp.MaxTestLines, 0) + "\n")
 		}
 	}
 	report := capLog(b.String(), rp.MaxLines, maxReportChars) + "\n"

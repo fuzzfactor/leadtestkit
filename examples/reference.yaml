@@ -142,25 +142,82 @@ report:
   # default, to always report the last log_lines lines of every job.
   workflow_logs_format: {}
 
-  # Reports of failed runs include the logs of up to max_log_jobs failed
-  # jobs.  A job with error annotations titled
-  # workflows.warning_annotation, like the checkpatch workflows, gets the
-  # messages of those annotations instead of its log; they are only cut
-  # with the whole report, after max_lines lines.  Other jobs get a list
-  # of their failed tests, cut after max_listed_tests names, and their
-  # logs, or the last log_lines lines of their log when no failed tests
-  # are found.  The log of each test is cut after max_test_lines lines,
-  # the logs of each job after max_job_lines lines and the whole report
-  # after max_lines lines, with a note of how many lines were left out.
+  # Limits on the logs in reports of failed runs.  All of them are
+  # optional; the values below are the defaults.  Each must be at least
+  # 1.  Wherever a limit cuts something, the report says how much was
+  # left out and to see the workflow run:
+  #
+  #   ... 12 more failed tests, see the workflow run.
+  #   ... 40 more lines, see the workflow run.
+  #
+  # A report starts with the list of all failed jobs, from GitHub, with
+  # the step each failed at.  Then come the logs of the first
+  # max_log_jobs failed jobs, each in one of three ways:
+  #
+  # - When the job has error annotations titled
+  #   workflows.warning_annotation, like the checkpatch workflows:
+  #
+  #     Errors of "<job>":
+  #     <the messages of those annotations>
+  #
+  # - Otherwise, when workflow_logs_format gives the workflow a format
+  #   and failed tests are found in the job's log:
+  #
+  #     Failed tests in "<job>":
+  #       <test name>               <- up to max_listed_tests names
+  #       ...
+  #       ... N more failed tests, see the workflow run.
+  #
+  #     <test name>                 <- up to max_tests tests, each with
+  #     <log of the test>              up to max_test_lines log lines
+  #     ...
+  #     ... N more failed tests, see the workflow run.
+  #
+  #   Only whole tests are shown: each test shown gets its log up to
+  #   max_test_lines lines, never less to make room for others.  So a job shows at
+  #   most max_tests x max_test_lines log lines, plus the list of names,
+  #   the test names and the notes.  With the defaults, that is at most
+  #   4 x 25 = 100 log lines, and about 160 lines in all with a full list
+  #   of 50 names.
+  #
+  # - Otherwise (no format, or no failed tests found in the log, as when
+  #   the build fails before the tests run):
+  #
+  #     Last <log_lines> log lines of "<job>":
+  #     <the last log_lines lines of the job's log>
+  #
+  # The logs of the jobs after the first max_log_jobs are left out, with
+  # a note saying how many.
+  #
+  # max_lines is a ceiling on the whole report.  It counts every line:
+  # the list of failed jobs, blank lines, headings, lists of failed
+  # tests, test names, log lines and notes.  Once the report reaches it,
+  # no more jobs are added, and the report is cut after max_lines lines,
+  # even in the middle of a test.  The report is also always cut after
+  # 20000 characters, in case of very long lines.  Reports with a few
+  # failed tests stay well under max_lines; it only cuts reports of runs
+  # with many failures in several jobs.  To get shorter reports, lower
+  # max_log_jobs, max_tests, max_test_lines and max_listed_tests first.
   # The warnings in reports of runs that passed with warnings, and
   # reports of patches that fail to apply, with the git am output and the
-  # diff of the conflicts, are cut the same way as the whole report.
-  max_log_jobs: 5
+  # diff of the conflicts, are cut the same way.
+  #
+  # So not every limit applies to every job:
+  #
+  # - max_log_jobs and max_lines apply to every report.
+  # - The errors of annotations, like those of checkpatch, are only cut
+  #   by max_lines.
+  # - Reports of patches that fail to apply are only cut by max_lines.
+  # - max_listed_tests, max_tests and max_test_lines only apply to the
+  #   workflows given a format in workflow_logs_format.
+  # - log_lines only applies to the jobs reported with the last lines of
+  #   their log.
+  max_log_jobs: 3
   max_listed_tests: 50
-  max_lines: 300
-  max_job_lines: 100
+  max_tests: 4
   max_test_lines: 25
   log_lines: 25
+  max_lines: 300
 
   # Right-hand side of generated Message-IDs.  Empty means the domain
   # of the LEADTEST_SMTP_USERNAME address.

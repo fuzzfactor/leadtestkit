@@ -64,7 +64,7 @@ func TestFailureLogsLimits(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, "")
 	e.cfg.Report.MaxTestLines = 3
-	e.cfg.Report.MaxJobLines = 6
+	e.cfg.Report.MaxTests = 2
 	e.cfg.Report.MaxListedTests = 2
 	e.cfg.Report.LogLines = 4
 	e.gh.jobs[77] = []gh.Job{
@@ -103,7 +103,9 @@ lorem 2
 lorem 3
 ... 2 more lines, see the workflow run.
 ipsum
-... 5 more lines, see the workflow run.
+ipsum 1
+ipsum 2
+... 1 more failed test, see the workflow run.
 
 Last 4 log lines of "build":
 build 7
@@ -132,7 +134,7 @@ Failed tests in "tests":
 lorem
 lorem 1
 lorem 2
-... 4 more lines, see the workflow run.
+... 6 more lines, see the workflow run.
 
 The logs of 1 more failed job are not included.
 `
@@ -161,7 +163,9 @@ lorem 2
 lorem 3
 ... 2 more lines, see the workflow run.
 ipsum
-... 5 more lines, see the workflow run.
+ipsum 1
+ipsum 2
+... 1 more failed test, see the workflow run.
 
 The logs of 1 more failed job are not included.
 `
