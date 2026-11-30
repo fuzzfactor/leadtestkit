@@ -146,16 +146,17 @@ report:
   # jobs.  A job with error annotations titled
   # workflows.warning_annotation, like the checkpatch workflows, gets the
   # messages of those annotations instead of its log; they are only cut
-  # with the whole report, after max_lines lines.  Other jobs get the
-  # logs of their failed tests, or the last log_lines lines of their log
-  # when no failed tests are found.  The log of each test is cut after
-  # max_test_lines lines, the logs of each job after max_job_lines lines
-  # and the whole report after max_lines lines, with a note of how many
-  # lines were left out.  The warnings in reports of runs that passed
-  # with warnings, and reports of patches that fail to apply, with the
-  # git am output and the diff of the conflicts, are cut the same way as
-  # the whole report.
+  # with the whole report, after max_lines lines.  Other jobs get a list
+  # of their failed tests, cut after max_listed_tests names, and their
+  # logs, or the last log_lines lines of their log when no failed tests
+  # are found.  The log of each test is cut after max_test_lines lines,
+  # the logs of each job after max_job_lines lines and the whole report
+  # after max_lines lines, with a note of how many lines were left out.
+  # The warnings in reports of runs that passed with warnings, and
+  # reports of patches that fail to apply, with the git am output and the
+  # diff of the conflicts, are cut the same way as the whole report.
   max_log_jobs: 5
+  max_listed_tests: 50
   max_lines: 300
   max_job_lines: 100
   max_test_lines: 25

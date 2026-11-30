@@ -131,11 +131,12 @@ type Report struct {
 	// logs, one of LogFormats, to find the failed tests in them.
 	WorkflowLogsFormat map[string]string `yaml:"workflow_logs_format"`
 	// Limits on the logs in reports of failed runs.
-	MaxLogJobs   int `yaml:"max_log_jobs"`
-	MaxLines     int `yaml:"max_lines"`
-	MaxJobLines  int `yaml:"max_job_lines"`
-	MaxTestLines int `yaml:"max_test_lines"`
-	LogLines     int `yaml:"log_lines"`
+	MaxLogJobs     int `yaml:"max_log_jobs"`
+	MaxListedTests int `yaml:"max_listed_tests"`
+	MaxLines       int `yaml:"max_lines"`
+	MaxJobLines    int `yaml:"max_job_lines"`
+	MaxTestLines   int `yaml:"max_test_lines"`
+	LogLines       int `yaml:"log_lines"`
 	// MessageIDDomain is the right-hand side of generated Message-IDs.
 	MessageIDDomain string `yaml:"message_id_domain"`
 }
@@ -346,6 +347,7 @@ func defaults() Config {
 			ApplySuccess:       true,
 			WorkflowLogsFormat: map[string]string{},
 			MaxLogJobs:         5,
+			MaxListedTests:     50,
 			MaxLines:           300,
 			MaxJobLines:        100,
 			MaxTestLines:       25,
@@ -762,10 +764,10 @@ func (c *Config) validate() error {
 		add("limits.per_author_max_share must be in (0, 1]")
 	}
 	rp := c.Report
-	if rp.MaxLogJobs < 1 || rp.MaxLines < 1 || rp.MaxJobLines < 1 || rp.MaxTestLines < 1 ||
-		rp.LogLines < 1 {
-		add("report: max_log_jobs, max_lines, max_job_lines, max_test_lines and " +
-			"log_lines must be >= 1")
+	if rp.MaxLogJobs < 1 || rp.MaxListedTests < 1 || rp.MaxLines < 1 ||
+		rp.MaxJobLines < 1 || rp.MaxTestLines < 1 || rp.LogLines < 1 {
+		add("report: max_log_jobs, max_listed_tests, max_lines, max_job_lines, " +
+			"max_test_lines and log_lines must be >= 1")
 	}
 	for wf, f := range rp.WorkflowLogsFormat {
 		if !slices.Contains(LogFormats, f) {

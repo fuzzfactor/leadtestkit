@@ -65,6 +65,7 @@ func TestFailureLogsLimits(t *testing.T) {
 	e := newEnv(t, "")
 	e.cfg.Report.MaxTestLines = 3
 	e.cfg.Report.MaxJobLines = 6
+	e.cfg.Report.MaxListedTests = 2
 	e.cfg.Report.LogLines = 4
 	e.gh.jobs[77] = []gh.Job{
 		{ID: 100, Name: "tests", Conclusion: "failure"},
@@ -92,12 +93,17 @@ func TestFailureLogsLimits(t *testing.T) {
   build: failure
 
 Failed tests in "tests":
+  lorem
+  ipsum
+  ... 1 more failed test, see the workflow run.
+
 lorem
 lorem 1
 lorem 2
 lorem 3
 ... 2 more lines, see the workflow run.
-... 6 more lines, see the workflow run.
+ipsum
+... 5 more lines, see the workflow run.
 
 Last 4 log lines of "build":
 build 7
@@ -109,7 +115,7 @@ build 10
 		t.Errorf("failureLogs =\n%s\nwant\n%s", got, want)
 	}
 
-	e.cfg.Report.MaxLines = 9
+	e.cfg.Report.MaxLines = 12
 	got, err = e.p.failureLogs(ctx, run)
 	if err != nil {
 		t.Fatal(err)
@@ -119,16 +125,19 @@ build 10
   build: failure
 
 Failed tests in "tests":
+  lorem
+  ipsum
+  ... 1 more failed test, see the workflow run.
+
 lorem
 lorem 1
 lorem 2
-lorem 3
-... 2 more lines, see the workflow run.
+... 4 more lines, see the workflow run.
 
 The logs of 1 more failed job are not included.
 `
 	if got != want {
-		t.Errorf("failureLogs with max_lines 9 =\n%s\nwant\n%s", got, want)
+		t.Errorf("failureLogs with max_lines 12 =\n%s\nwant\n%s", got, want)
 	}
 
 	e.cfg.Report.MaxLines = 300
@@ -142,12 +151,17 @@ The logs of 1 more failed job are not included.
   build: failure
 
 Failed tests in "tests":
+  lorem
+  ipsum
+  ... 1 more failed test, see the workflow run.
+
 lorem
 lorem 1
 lorem 2
 lorem 3
 ... 2 more lines, see the workflow run.
-... 6 more lines, see the workflow run.
+ipsum
+... 5 more lines, see the workflow run.
 
 The logs of 1 more failed job are not included.
 `
