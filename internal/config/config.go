@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,6 +108,10 @@ type TestRepo struct {
 	GitHost      string   `yaml:"git_host"`
 }
 
+// LogFormats are the job log formats that can be given in
+// report.workflow_logs_format.
+var LogFormats []string
+
 type Report struct {
 	// Style is "ovs" (patchwork state names) or "dpdk" (upper case).
 	Style string `yaml:"style"`
@@ -122,6 +127,9 @@ type Report struct {
 	// "both" or "off".
 	Pending      string `yaml:"pending"`
 	ApplySuccess bool   `yaml:"apply_success"`
+	// WorkflowLogsFormat maps workflow names to the format of their job
+	// logs, one of LogFormats, to find the failed tests in them.
+	WorkflowLogsFormat map[string]string `yaml:"workflow_logs_format"`
 	// Limits on the logs in reports of failed runs.
 	MaxLogJobs   int `yaml:"max_log_jobs"`
 	MaxLines     int `yaml:"max_lines"`
@@ -328,19 +336,20 @@ func defaults() Config {
 			GitHost:      "github.com",
 		},
 		Report: Report{
-			Style:        "ovs",
-			Label:        "github-robot",
-			ApplyLabel:   "apply-robot",
-			FromName:     "LeadTestKit Robot",
-			BuildPrefix:  "github build",
-			Reply:        Reply{Mode: "on-failure"},
-			Pending:      "both",
-			ApplySuccess: true,
-			MaxLogJobs:   5,
-			MaxLines:     300,
-			MaxJobLines:  100,
-			MaxTestLines: 25,
-			LogLines:     25,
+			Style:              "ovs",
+			Label:              "github-robot",
+			ApplyLabel:         "apply-robot",
+			FromName:           "LeadTestKit Robot",
+			BuildPrefix:        "github build",
+			Reply:              Reply{Mode: "on-failure"},
+			Pending:            "both",
+			ApplySuccess:       true,
+			WorkflowLogsFormat: map[string]string{},
+			MaxLogJobs:         5,
+			MaxLines:           300,
+			MaxJobLines:        100,
+			MaxTestLines:       25,
+			LogLines:           25,
 		},
 		Archive: Archive{
 			MinDelay:       Duration(time.Second),
@@ -757,6 +766,11 @@ func (c *Config) validate() error {
 		rp.LogLines < 1 {
 		add("report: max_log_jobs, max_lines, max_job_lines, max_test_lines and " +
 			"log_lines must be >= 1")
+	}
+	for wf, f := range rp.WorkflowLogsFormat {
+		if !slices.Contains(LogFormats, f) {
+			add("report: workflow_logs_format: unknown format %q for %q", f, wf)
+		}
 	}
 	if c.Runner.LoopInterval <= 0 || c.Runner.LoopDuration < 0 {
 		add("runner: loop_interval must be positive")

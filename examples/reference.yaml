@@ -133,6 +133,15 @@ report:
   # Email a report for every patch that applied, not only for failures.
   apply_success: true
 
+  # Format of the job logs of each workflow, by workflow name (as in
+  # the Test-Label, ignoring case), used to list the failed tests and
+  # show their logs in reports of failed runs.  No format is available
+  # yet.  The jobs of a workflow that is not listed, or whose log has no
+  # failed tests in its format (for example when the build failed), get
+  # the last log_lines lines of their log instead.  Leave it empty, the
+  # default, to always report the last log_lines lines of every job.
+  workflow_logs_format: {}
+
   # Reports of failed runs include the logs of up to max_log_jobs failed
   # jobs.  A job with error annotations titled
   # workflows.warning_annotation, like the checkpatch workflows, gets the

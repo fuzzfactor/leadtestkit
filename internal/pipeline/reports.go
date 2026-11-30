@@ -210,7 +210,7 @@ func (p *Pipeline) reportFinal(ctx context.Context, s *state.Series,
 	}
 	extra := r.Details
 	if hasLogs(r) {
-		logs, err := p.failureLogs(ctx, r.ID)
+		logs, err := p.failureLogs(ctx, r)
 		if err != nil {
 			attempts := 0
 			if r.Failure != nil && r.Failure.Op == "logs" {
@@ -328,7 +328,7 @@ func (p *Pipeline) reply(ctx context.Context, s *state.Series, pt *state.Patch,
 	if !ok {
 		extra = r.Details
 		if hasLogs(r) {
-			logs, err := p.failureLogs(ctx, r.ID)
+			logs, err := p.failureLogs(ctx, r)
 			if err != nil {
 				p.warnf("%s: replying without build logs: %v", patchName(pt), err)
 				logs = "Build logs are not available: " + err.Error()
@@ -530,7 +530,9 @@ var logTimestampRe = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?
 // maxReportChars limits the logs in a report in case of very long lines.
 const maxReportChars = 20000
 
-func (p *Pipeline) failureLogs(ctx context.Context, runID int64) (string, error) {
+func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error) {
+	runID := r.ID
+	parse := p.logParser(r.Workflow)
 	p.infof("Fetching failed-job details and log excerpts for GitHub run %d.", runID)
 	jobs, err := p.gh().Jobs(ctx, runID)
 	if err != nil {
@@ -591,7 +593,11 @@ func (p *Pipeline) failureLogs(ctx context.Context, runID int64) (string, error)
 			return "", err
 		}
 		var jb strings.Builder
-		if tests := failedTests(log); len(tests) > 0 {
+		var tests []failedTest
+		if parse != nil {
+			tests = parse(log)
+		}
+		if len(tests) > 0 {
 			fmt.Fprintf(&jb, "Failed tests in %q:\n", j.Name)
 			for _, t := range tests {
 				jb.WriteString(t.Name + "\n")
@@ -620,13 +626,16 @@ type failedTest struct {
 	Log  string
 }
 
-// testParsers find the failed tests in a job log.
-var testParsers []func(log string) []failedTest
+// logParsers find the failed tests in a job log, for each format in
+// config.LogFormats.
+var logParsers = map[string]func(log string) []failedTest{}
 
-func failedTests(log string) []failedTest {
-	for _, parse := range testParsers {
-		if tests := parse(log); len(tests) > 0 {
-			return tests
+// logParser returns the parser of the logs of workflow, or nil if
+// report.workflow_logs_format gives it none.
+func (p *Pipeline) logParser(workflow string) func(log string) []failedTest {
+	for wf, f := range p.Cfg.Report.WorkflowLogsFormat {
+		if strings.EqualFold(wf, workflow) {
+			return logParsers[f]
 		}
 	}
 	return nil

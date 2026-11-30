@@ -98,6 +98,8 @@ func TestValidationErrors(t *testing.T) {
 		"stale 1s":    minimal + "\npages:\n  stale_after: 1s\n",
 		"bad pending": strings.Replace(minimal, "report:\n",
 			"report:\n  pending: yes\n", 1),
+		"unknown log format": strings.Replace(minimal, "report:\n",
+			"report:\n  workflow_logs_format:\n    lorem: ipsum\n", 1),
 		"no dev archive for rechecks": strings.Replace(minimal,
 			"archive:\n  dev_url: https://lists.example.org/pipermail/lorem-dev/\n",
 			"", 1),

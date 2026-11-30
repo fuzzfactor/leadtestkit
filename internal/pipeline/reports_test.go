@@ -3,10 +3,13 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"leadtestkit/internal/config"
 	"leadtestkit/internal/gh"
+	"leadtestkit/internal/state"
 )
 
 func numbered(prefix string, n int) string {
@@ -36,10 +39,25 @@ func TestCapLog(t *testing.T) {
 	}
 }
 
-func setTestParser(t *testing.T, parse func(string) []failedTest) {
-	old := testParsers
-	testParsers = []func(string) []failedTest{parse}
-	t.Cleanup(func() { testParsers = old })
+// setLogParser makes parse the parser of the logs of workflow.
+func setLogParser(t *testing.T, e *env, workflow string,
+	parse func(string) []failedTest) {
+	logParsers["lorem-format"] = parse
+	t.Cleanup(func() { delete(logParsers, "lorem-format") })
+	e.cfg.Report.WorkflowLogsFormat = map[string]string{workflow: "lorem-format"}
+}
+
+func TestLogParsers(t *testing.T) {
+	for _, f := range config.LogFormats {
+		if logParsers[f] == nil {
+			t.Errorf("no parser for log format %q", f)
+		}
+	}
+	for f := range logParsers {
+		if !slices.Contains(config.LogFormats, f) {
+			t.Errorf("log format %q is missing from config.LogFormats", f)
+		}
+	}
 }
 
 func TestFailureLogsLimits(t *testing.T) {
@@ -52,9 +70,10 @@ func TestFailureLogsLimits(t *testing.T) {
 		{ID: 100, Name: "tests", Conclusion: "failure"},
 		{ID: 101, Name: "build", Conclusion: "failure"},
 	}
+	run := &state.Run{ID: 77, Workflow: "lorem tests"}
 	e.gh.logs[100] = "TESTS\n"
 	e.gh.logs[101] = numbered("2026-03-10T12:00:00.1234567Z build", 10)
-	setTestParser(t, func(log string) []failedTest {
+	setLogParser(t, e, "Lorem Tests", func(log string) []failedTest {
 		if log != "TESTS\n" {
 			return nil
 		}
@@ -64,7 +83,7 @@ func TestFailureLogsLimits(t *testing.T) {
 			{Name: "dolor", Log: numbered("dolor", 2)},
 		}
 	})
-	got, err := e.p.failureLogs(ctx, 77)
+	got, err := e.p.failureLogs(ctx, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +110,7 @@ build 10
 	}
 
 	e.cfg.Report.MaxLines = 9
-	got, err = e.p.failureLogs(ctx, 77)
+	got, err = e.p.failureLogs(ctx, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +133,7 @@ The logs of 1 more failed job are not included.
 
 	e.cfg.Report.MaxLines = 300
 	e.cfg.Report.MaxLogJobs = 1
-	got, err = e.p.failureLogs(ctx, 77)
+	got, err = e.p.failureLogs(ctx, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,5 +153,28 @@ The logs of 1 more failed job are not included.
 `
 	if got != want {
 		t.Errorf("failureLogs with max_log_jobs 1 =\n%s\nwant\n%s", got, want)
+	}
+
+	e.cfg.Report.MaxLogJobs = 5
+	run.Workflow = "ipsum"
+	got, err = e.p.failureLogs(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = `Failed jobs:
+  tests: failure
+  build: failure
+
+Last 4 log lines of "tests":
+TESTS
+
+Last 4 log lines of "build":
+build 7
+build 8
+build 9
+build 10
+`
+	if got != want {
+		t.Errorf("failureLogs of a workflow without a format =\n%s\nwant\n%s", got, want)
 	}
 }
