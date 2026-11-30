@@ -592,6 +592,7 @@ func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error
 		if err != nil {
 			return "", err
 		}
+		log = failedStep(log)
 		var tests []failedTest
 		if parse != nil {
 			tests = parse(log)
@@ -643,8 +644,8 @@ type failedTest struct {
 	Log  string
 }
 
-// logParsers find the failed tests in a job log, for each format in
-// config.LogFormats.
+// logParsers find the failed tests in a job log, cut by failedStep, for
+// each format in config.LogFormats.
 var logParsers = map[string]func(log string) []failedTest{}
 
 // logParser returns the parser of the logs of workflow, or nil if
@@ -692,13 +693,48 @@ func capLines(text string, maxLines, maxChars int) (string, int) {
 	return strings.Join(ls[:keep], "\n"), len(ls) - keep
 }
 
-func logTail(log string, n int) string {
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(log, "\r\n", "\n"), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+// stepEnds start the line that GitHub adds to a job log when a step
+// fails.
+var stepEnds = []string{
+	"##[error]Process completed with exit code",
+	"##[error]The operation was canceled",
+}
+
+// failedStep returns log up to and including the line that ends the
+// first failed step, leaving out the cleanup steps after it, or all of
+// log if no step failed.
+func failedStep(log string) string {
+	end := len(log)
+	for _, s := range stepEnds {
+		if i := strings.Index(log[:end], s); i >= 0 {
+			end = i
+		}
 	}
+	if i := strings.IndexByte(log[end:], '\n'); i >= 0 {
+		return log[:end+i+1]
+	}
+	return log
+}
+
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// cleanLines removes the carriage returns, timestamps and color codes
+// of the lines of a job log.  The result has no final newline.
+func cleanLines(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
 	for i, l := range lines {
-		lines[i] = logTimestampRe.ReplaceAllString(l, "")
+		l = logTimestampRe.ReplaceAllString(strings.TrimSuffix(l, "\r"), "")
+		lines[i] = ansiRe.ReplaceAllString(l, "")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// logTail returns the last n lines of log, cleaned.
+func logTail(log string, n int) string {
+	log = strings.TrimRight(log, "\r\n")
+	start := len(log)
+	for k := 0; k < n && start > 0; k++ {
+		start = strings.LastIndexByte(log[:start-1], '\n') + 1
+	}
+	return cleanLines(log[start:])
 }

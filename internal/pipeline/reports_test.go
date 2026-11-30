@@ -39,6 +39,47 @@ func TestCapLog(t *testing.T) {
 	}
 }
 
+func TestFailedStep(t *testing.T) {
+	for _, tc := range []struct{ log, want string }{
+		{"lorem\nipsum\n", "lorem\nipsum\n"},
+		{"lorem\r\nZ ##[error]Process completed with exit code 1.\r\nipsum\r\n",
+			"lorem\r\nZ ##[error]Process completed with exit code 1.\r\n"},
+		{"##[error]Process completed with exit code 1.\nipsum\n",
+			"##[error]Process completed with exit code 1.\n"},
+		{"lorem\n##[error]The operation was canceled.\nipsum\n" +
+			"##[error]Process completed with exit code 1.\n",
+			"lorem\n##[error]The operation was canceled.\n"},
+		{"lorem\n##[error]Process completed with exit code 1.",
+			"lorem\n##[error]Process completed with exit code 1."},
+	} {
+		if got := failedStep(tc.log); got != tc.want {
+			t.Errorf("failedStep(%q) = %q, want %q", tc.log, got, tc.want)
+		}
+	}
+}
+
+func TestLogTail(t *testing.T) {
+	log := "2026-03-10T12:00:00.1234567Z lorem\r\n" +
+		"2026-03-10T12:00:00Z \x1b[38;5;9m\x1b[1mipsum\x1b[0m\r\n" +
+		"dolor\r\n\r\n"
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{1, "dolor"},
+		{2, "ipsum\ndolor"},
+		{3, "lorem\nipsum\ndolor"},
+		{9, "lorem\nipsum\ndolor"},
+	} {
+		if got := logTail(log, tc.n); got != tc.want {
+			t.Errorf("logTail(%d) = %q, want %q", tc.n, got, tc.want)
+		}
+	}
+	if got := logTail("", 3); got != "" {
+		t.Errorf("logTail of an empty log = %q", got)
+	}
+}
+
 // setLogParser makes parse the parser of the logs of workflow.
 func setLogParser(t *testing.T, e *env, workflow string,
 	parse func(string) []failedTest) {
@@ -73,7 +114,9 @@ func TestFailureLogsLimits(t *testing.T) {
 	}
 	run := &state.Run{ID: 77, Workflow: "lorem tests"}
 	e.gh.logs[100] = "TESTS\n"
-	e.gh.logs[101] = numbered("2026-03-10T12:00:00.1234567Z build", 10)
+	e.gh.logs[101] = numbered("2026-03-10T12:00:00.1234567Z build", 10) +
+		"2026-03-10T12:00:00.1234567Z ##[error]Process completed with exit code 2.\n" +
+		numbered("2026-03-10T12:00:00.1234567Z cleanup", 3)
 	setLogParser(t, e, "Lorem Tests", func(log string) []failedTest {
 		if log != "TESTS\n" {
 			return nil
@@ -108,10 +151,10 @@ ipsum 2
 ... 1 more failed test, see the workflow run.
 
 Last 4 log lines of "build":
-build 7
 build 8
 build 9
 build 10
+##[error]Process completed with exit code 2.
 `
 	if got != want {
 		t.Errorf("failureLogs =\n%s\nwant\n%s", got, want)
@@ -187,10 +230,10 @@ Last 4 log lines of "tests":
 TESTS
 
 Last 4 log lines of "build":
-build 7
 build 8
 build 9
 build 10
+##[error]Process completed with exit code 2.
 `
 	if got != want {
 		t.Errorf("failureLogs of a workflow without a format =\n%s\nwant\n%s", got, want)

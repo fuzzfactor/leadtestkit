@@ -186,6 +186,10 @@ report:
   #     Last <log_lines> log lines of "<job>":
   #     <the last log_lines lines of the job's log>
   #
+  #   These lines end with the line that ends the step that failed (the
+  #   "##[error]Process completed with exit code" line), so the cleanup
+  #   steps after it do not hide the error.
+  #
   # The logs of the jobs after the first max_log_jobs are left out, with
   # a note saying how many.
   #
