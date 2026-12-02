@@ -1592,7 +1592,7 @@ func TestRewrittenSubmitter(t *testing.T) {
 	e.cfg.Mode.Push = "off"
 	rewrite := func(id int, replyTo string) {
 		e.pw.addSeries(id, 1, "lorem", e.now)
-		e.pw.series[id].Submitter = pw.Person{Name: "Netdev via lorem-dev",
+		e.pw.series[id].Submitter = pw.Person{Name: "Ipsum via lorem-dev",
 			Email: "lorem-dev@lists.example.org"}
 		d := e.pw.patches[id*100+1]
 		d.Headers["From"] = "Lorem via lorem-dev <lorem-dev@lists.example.org>"

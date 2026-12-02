@@ -23,15 +23,15 @@ func TestSender(t *testing.T) {
 			"Reply-To": "lorem@example.org"},
 			"Lorem", "lorem@example.org", true},
 		{"relay and list", map[string]any{
-			"From": "Lorem Ipsum via B4 Relay via dev " +
+			"From": "Lorem Ipsum via Dolor Relay via dev " +
 				"<dev@lists.example.org>",
 			"Reply-To":        "lorem@example.org",
 			"X-Original-From": "Lorem Ipsum <lorem@example.org>",
-			"Cc": "Lorem Ipsum via B4 Relay\n " +
+			"Cc": "Lorem Ipsum via Dolor Relay\n " +
 				"<devnull+lorem.example.org@relay.example.org>"},
 			"Lorem Ipsum", "lorem@example.org", true},
 		{"relay only", map[string]any{
-			"From":     "Lorem Ipsum via B4 Relay <devnull+lorem@relay.example.org>",
+			"From":     "Lorem Ipsum via Dolor Relay <devnull+lorem@relay.example.org>",
 			"Reply-To": "lorem@example.org"},
 			"Lorem Ipsum", "lorem@example.org", true},
 		{"reply to the list, sender in cc", map[string]any{
