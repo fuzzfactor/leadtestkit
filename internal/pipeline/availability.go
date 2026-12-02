@@ -165,6 +165,11 @@ func (g ghWatch) RunsSince(ctx context.Context, since time.Time) ([]gh.WorkflowR
 	return runs, g.note(ctx, err)
 }
 
+func (g ghWatch) CheckSuites(ctx context.Context, sha string) ([]gh.CheckSuite, error) {
+	suites, err := g.p.GH.CheckSuites(ctx, sha)
+	return suites, g.note(ctx, err)
+}
+
 func (g ghWatch) Run(ctx context.Context, id int64) (gh.WorkflowRun, error) {
 	r, err := g.p.GH.Run(ctx, id)
 	return r, g.note(ctx, err)

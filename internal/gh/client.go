@@ -284,9 +284,11 @@ func (c *Client) Jobs(ctx context.Context, runID int64) ([]Job, error) {
 
 // CheckRun is the check of a job; it has the same ID as the job.
 type CheckRun struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Output struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// DetailsURL links the job of a workflow run.
+	DetailsURL string `json:"details_url"`
+	Output     struct {
 		AnnotationsCount int `json:"annotations_count"`
 	} `json:"output"`
 }
@@ -312,6 +314,32 @@ func (c *Client) CheckRuns(ctx context.Context, suiteID int64) ([]CheckRun, erro
 			return nil, err
 		}
 		all = append(all, res.CheckRuns...)
+		u = nextLink(resp.Header.Get("Link"))
+	}
+	return all, nil
+}
+
+type CheckSuite struct {
+	ID  int64 `json:"id"`
+	App struct {
+		Slug string `json:"slug"`
+	} `json:"app"`
+}
+
+// CheckSuites lists the check suites of a commit, one per workflow run.
+// The lists of runs sometimes miss a run that is in them.
+func (c *Client) CheckSuites(ctx context.Context, sha string) ([]CheckSuite, error) {
+	u := c.repoURL(fmt.Sprintf("/commits/%s/check-suites?per_page=100", sha))
+	var all []CheckSuite
+	for u != "" {
+		var res struct {
+			CheckSuites []CheckSuite `json:"check_suites"`
+		}
+		resp, err := c.getJSON(ctx, u, &res)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, res.CheckSuites...)
 		u = nextLink(resp.Header.Get("Link"))
 	}
 	return all, nil

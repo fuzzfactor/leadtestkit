@@ -109,6 +109,32 @@ func TestCheckRunsAndAnnotations(t *testing.T) {
 	}
 }
 
+func TestCheckSuites(t *testing.T) {
+	c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/ipsum/lorem/commits/abc/check-suites":
+			w.Write([]byte(`{"total_count":1,"check_suites":[` +
+				`{"id":7,"app":{"slug":"github-actions"}}]}`))
+		case "/repos/ipsum/lorem/check-suites/7/check-runs":
+			w.Write([]byte(`{"total_count":1,"check_runs":[{"id":11,` +
+				`"name":"dolor","details_url":` +
+				`"https://github.com/ipsum/lorem/actions/runs/5/job/11"}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	suites, err := c.CheckSuites(context.Background(), "abc")
+	if err != nil || len(suites) != 1 || suites[0].ID != 7 ||
+		suites[0].App.Slug != "github-actions" {
+		t.Fatalf("check suites = %+v, %v", suites, err)
+	}
+	runs, err := c.CheckRuns(context.Background(), 7)
+	if err != nil || len(runs) != 1 ||
+		runs[0].DetailsURL != "https://github.com/ipsum/lorem/actions/runs/5/job/11" {
+		t.Fatalf("check runs = %+v, %v", runs, err)
+	}
+}
+
 func TestSetBranch(t *testing.T) {
 	refs := map[string]string{"refs/heads/series_2": "old"}
 	var calls []string

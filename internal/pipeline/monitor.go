@@ -6,7 +6,9 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,9 +58,105 @@ func (p *Pipeline) monitorPatch(ctx context.Context, s *state.Series, pt *state.
 	if pt.Failure != nil && pt.Failure.Op == "monitor" {
 		pt.Failure = nil
 	}
+	runs = append(runs, p.unlistedRuns(ctx, pt, runs)...)
 	p.updatePushRuns(ctx, s, pt, runs)
 	p.updateDispatchRuns(ctx, s, pt, dispatched)
 	p.checkComplete(ctx, s, pt)
+}
+
+// GitHub's lists of runs sometimes miss a run for good.  The runs of
+// expected workflows still missing unlistedAfter a push are looked up in
+// the check suites of the commit, at most every unlistedEvery.
+const (
+	unlistedAfter = 10 * time.Minute
+	unlistedEvery = 15 * time.Minute
+)
+
+var runURLRe = regexp.MustCompile(`/actions/runs/(\d+)`)
+
+// unlistedRuns returns the runs of a patch that GitHub did not list:
+// unfinished runs it knows are read by ID, and runs of missing expected
+// workflows are found through the check suites of its commit.
+func (p *Pipeline) unlistedRuns(ctx context.Context, pt *state.Patch,
+	listed []gh.WorkflowRun) []gh.WorkflowRun {
+	seen := map[int64]bool{}
+	names := map[string]bool{}
+	suites := map[int64]bool{}
+	for _, r := range listed {
+		seen[r.ID], names[r.Name], suites[r.CheckSuiteID] = true, true, true
+	}
+	for _, r := range pt.Runs {
+		if r.Kind == state.RunPush || r.Kind == state.RunMissing {
+			names[r.Workflow] = true
+		}
+	}
+	var out []gh.WorkflowRun
+	read := func(id int64, why string) {
+		wr, err := p.gh().Run(ctx, id)
+		if err != nil {
+			p.warnf("%s: cannot read run %d, which GitHub did not list: %v",
+				patchName(pt), id, err)
+			return
+		}
+		p.infof("%s: GitHub did not list run %d (%s); %s.", patchName(pt), id, wr.Name, why)
+		seen[id] = true
+		out = append(out, wr)
+	}
+	for _, r := range pt.Runs {
+		if r.ID > 0 && r.Kind == state.RunPush && r.Status != "completed" && !seen[r.ID] {
+			read(r.ID, "read it by its ID")
+		}
+	}
+	for _, r := range pt.Runs {
+		seen[r.ID] = true
+	}
+
+	var missing []string
+	for _, name := range p.Cfg.Workflows.Expected {
+		if !names[name] {
+			missing = append(missing, name)
+		}
+	}
+	now := p.now()
+	if len(missing) == 0 || now.Sub(state.ParseTime(pt.Pushed)) < unlistedAfter ||
+		now.Sub(p.suitesLooked[pt.ID]) < unlistedEvery {
+		return out
+	}
+	if p.suitesLooked == nil {
+		p.suitesLooked = map[int]time.Time{}
+	}
+	p.suitesLooked[pt.ID] = now
+	p.infof("%s: %s did not show up in GitHub's list of runs %s after the push; "+
+		"looking for it in the check suites of the commit.", patchName(pt),
+		strings.Join(missing, ", "), now.Sub(state.ParseTime(pt.Pushed)).Round(time.Minute))
+	all, err := p.gh().CheckSuites(ctx, pt.SHA)
+	if err != nil {
+		p.warnf("%s: cannot list the check suites of commit %s: %v", patchName(pt),
+			short(pt.SHA), err)
+		return out
+	}
+	for _, cs := range all {
+		if cs.App.Slug != "github-actions" || suites[cs.ID] {
+			continue
+		}
+		checks, err := p.gh().CheckRuns(ctx, cs.ID)
+		if err != nil {
+			p.warnf("%s: cannot list the check runs of check suite %d: %v",
+				patchName(pt), cs.ID, err)
+			continue
+		}
+		for _, c := range checks {
+			m := runURLRe.FindStringSubmatch(c.DetailsURL)
+			if m == nil {
+				continue
+			}
+			if id, _ := strconv.ParseInt(m[1], 10, 64); id > 0 && !seen[id] {
+				read(id, "found it through its check suite")
+			}
+			break
+		}
+	}
+	return out
 }
 
 func (p *Pipeline) dispatchedRuns(ctx context.Context) map[string]gh.WorkflowRun {

@@ -212,9 +212,13 @@ func (f *fakePW) addSeries(id, n int, submitter string, date time.Time) {
 }
 
 type fakeGH struct {
-	branches         map[string]string
-	setBranch        int
-	runs             map[string][]gh.WorkflowRun
+	branches  map[string]string
+	setBranch int
+	runs      map[string][]gh.WorkflowRun
+	// unlisted runs are missing from the lists of runs, as GitHub
+	// sometimes has them, but can be read by ID.
+	unlisted         map[int64]bool
+	calls            map[string]int
 	dispatched       []gh.WorkflowRun
 	jobs             map[int64][]gh.Job
 	logs             map[int64]string
@@ -243,10 +247,12 @@ func newFakeGH() *fakeGH {
 	return &fakeGH{branches: map[string]string{}, runs: map[string][]gh.WorkflowRun{},
 		jobs: map[int64][]gh.Job{}, logs: map[int64]string{},
 		annotations: map[int64][]gh.Annotation{}, refs: map[string]string{},
-		files: map[string]string{}, fail: map[string]int{}, nextRun: 1000}
+		files: map[string]string{}, fail: map[string]int{}, nextRun: 1000,
+		unlisted: map[int64]bool{}, calls: map[string]int{}}
 }
 
 func (f *fakeGH) maybeFail(op string) error {
+	f.calls[op]++
 	if f.authErr != nil {
 		return f.authErr
 	}
@@ -298,7 +304,27 @@ func (f *fakeGH) RunsForSHA(ctx context.Context, sha string) ([]gh.WorkflowRun, 
 	if err := f.maybeFail("runs"); err != nil {
 		return nil, err
 	}
-	return f.runs[sha], nil
+	var out []gh.WorkflowRun
+	for _, r := range f.runs[sha] {
+		if !f.unlisted[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// CheckSuites has one suite per run of the commit, by run ID.
+func (f *fakeGH) CheckSuites(ctx context.Context, sha string) ([]gh.CheckSuite, error) {
+	if err := f.maybeFail("check-suites"); err != nil {
+		return nil, err
+	}
+	var out []gh.CheckSuite
+	for _, r := range f.runs[sha] {
+		cs := gh.CheckSuite{ID: r.CheckSuiteID}
+		cs.App.Slug = "github-actions"
+		out = append(out, cs)
+	}
+	return out, nil
 }
 
 // DispatchRuns filters by creation time like GitHub, but returns runs
@@ -364,9 +390,14 @@ func (f *fakeGH) CheckRuns(ctx context.Context, suiteID int64) ([]gh.CheckRun, e
 	if err := f.maybeFail("check-runs"); err != nil {
 		return nil, err
 	}
+	jobs := f.jobs[suiteID]
+	if len(jobs) == 0 {
+		jobs = []gh.Job{{ID: suiteID * 1000, Name: "job"}}
+	}
 	var out []gh.CheckRun
-	for _, j := range f.jobs[suiteID] {
-		cr := gh.CheckRun{ID: j.ID, Name: j.Name}
+	for _, j := range jobs {
+		cr := gh.CheckRun{ID: j.ID, Name: j.Name, DetailsURL: fmt.Sprintf(
+			"https://github.com/ipsum/lorem/actions/runs/%d/job/%d", suiteID, j.ID)}
 		cr.Output.AnnotationsCount = len(f.annotations[j.ID])
 		out = append(out, cr)
 	}

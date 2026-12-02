@@ -51,6 +51,7 @@ type GitHub interface {
 	Jobs(ctx context.Context, runID int64) ([]gh.Job, error)
 	JobLog(ctx context.Context, jobID int64) (string, error)
 	CheckRuns(ctx context.Context, suiteID int64) ([]gh.CheckRun, error)
+	CheckSuites(ctx context.Context, sha string) ([]gh.CheckSuite, error)
 	Annotations(ctx context.Context, checkRunID int64) ([]gh.Annotation, error)
 	Rerun(ctx context.Context, runID int64, failedOnly bool) error
 	Dispatch(ctx context.Context, file, ref string, inputs map[string]string) error
@@ -128,6 +129,10 @@ type Pipeline struct {
 	reportsScanned bool
 	devScanned     bool
 	gcDone         bool
+
+	// suitesLooked is when the check suites of a patch were last
+	// searched for unlisted runs.
+	suitesLooked map[int]time.Time
 }
 
 type Stats struct {

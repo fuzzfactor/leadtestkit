@@ -1714,3 +1714,45 @@ func TestAlreadyApplied(t *testing.T) {
 		t.Errorf("dependent series: base %+v, reason %q", s.Base, s.Reason)
 	}
 }
+
+// GitHub's lists of runs sometimes miss a run for good, which is still in
+// the check suites of its commit.
+func TestUnlistedRun(t *testing.T) {
+	e := newEnv(t, "")
+	e.cfg.Report.ApplySuccess = false
+	e.cfg.Workflows.Expected = []string{"Build", "Dolor"}
+	e.pw.addSeries(280, 1, "lorem", e.now)
+	e.step()
+	ids := e.gh.startRuns("series_280", "sha-28001", "Build", "Dolor")
+	e.gh.unlisted[ids[1]] = true
+	e.gh.finishRun(ids[0], "success")
+	e.advance(3 * time.Minute)
+	e.step()
+	pt := e.series(280).Patches[0]
+	if pt.Run(state.RunPush, "Dolor") != nil || e.gh.calls["check-suites"] != 0 {
+		t.Fatalf("looked for the run before the push was 10 minutes old: runs = %+v",
+			pt.Runs)
+	}
+
+	// Found while it runs, then followed by its ID.
+	e.advance(8 * time.Minute)
+	e.step()
+	pt = e.series(280).Patches[0]
+	r := pt.Run(state.RunPush, "Dolor")
+	if r == nil || r.ID != ids[1] || r.Status != "in_progress" {
+		t.Fatalf("the unlisted run was not found: runs = %+v", pt.Runs)
+	}
+	e.gh.finishRun(ids[1], "failure")
+	e.advance(3 * time.Minute)
+	e.step()
+	e.advance(3 * time.Minute)
+	e.step()
+	pt = e.series(280).Patches[0]
+	if r = pt.Run(state.RunPush, "Dolor"); r.Result != state.ResultFail ||
+		r.Final.Email != state.StepSent || pt.Status != state.PatchDone {
+		t.Errorf("the unlisted run was not followed: patch %s, run = %+v", pt.Status, r)
+	}
+	if n := e.gh.calls["check-suites"]; n != 1 {
+		t.Errorf("check suites listed %d times, want once", n)
+	}
+}
