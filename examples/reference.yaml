@@ -133,10 +133,119 @@ report:
   # Email a report for every patch that applied, not only for failures.
   apply_success: true
 
-  # Reports of failed runs include the last log_lines lines of up to
-  # max_log_jobs failed jobs.
+  # Format of the job logs of each workflow, by workflow name (as in
+  # the Test-Label, ignoring case), used to list the failed tests and
+  # show their logs in reports of failed runs.  The jobs of a workflow
+  # that is not listed, or whose log has no failed tests in its format
+  # (for example when the build failed), get the last log_lines lines of
+  # their log instead.  Leave it empty, the default, to always report
+  # the last log_lines lines of every job.  For example:
+  #
+  #   workflow_logs_format:
+  #     ovn-kubernetes: ginkgo
+  #     Build and Test: autotest
+  #
+  # The formats are:
+  #
+  # - autotest: Autotest test suites, like "make check" of OVS and OVN,
+  #   when the job prints tests/testsuite.log after the tests fail.  The
+  #   failed tests are those of its "Summary of the failures" (failed
+  #   tests and unexpected passes), from every test suite the job ran,
+  #   and the log of each is its part of "Detailed failed tests".  The
+  #   error is at the end of those logs, so a long one keeps its last
+  #   max_test_lines lines, after a note on how many lines came before.
+  #
+  # - ginkgo: Ginkgo test suites, like the e2e tests of ovn-kubernetes.
+  #   The failed specs are those of the "Summarizing N Failures:" list at
+  #   the end of the suite, and the log of each is the report Ginkgo
+  #   printed when it failed, with its error.  Go unit tests that run in
+  #   the same job are not looked at.
+  workflow_logs_format: {}
+
+  # Limits on the logs in reports of failed runs.  All of them are
+  # optional; the values below are the defaults.  Each must be at least
+  # 1.  Wherever a limit cuts something, the report says how much was
+  # left out and to see the workflow run:
+  #
+  #   ... 12 more failed tests, see the workflow run.
+  #   ... 40 more lines, see the workflow run.
+  #
+  # A report starts with the list of all failed jobs, from GitHub, with
+  # the step each failed at.  Then come the logs of the first
+  # max_log_jobs failed jobs, each in one of three ways:
+  #
+  # - When the job has error annotations titled
+  #   workflows.warning_annotation, like the checkpatch workflows:
+  #
+  #     Errors of "<job>":
+  #     <the messages of those annotations>
+  #
+  # - Otherwise, when workflow_logs_format gives the workflow a format
+  #   and failed tests are found in the job's log:
+  #
+  #     Failed tests in "<job>":
+  #       <test name>               <- up to max_listed_tests names
+  #       ...
+  #       ... N more failed tests, see the workflow run.
+  #
+  #     <test name>                 <- up to max_tests tests, each with
+  #     <log of the test>              up to max_test_lines log lines
+  #     ...
+  #     ... N more failed tests, see the workflow run.
+  #
+  #   Only whole tests are shown: each test shown gets its log up to
+  #   max_test_lines lines, never less to make room for others.  So a job shows at
+  #   most max_tests x max_test_lines log lines, plus the list of names,
+  #   the test names and the notes.  With the defaults, that is at most
+  #   4 x 25 = 100 log lines, and about 160 lines in all with a full list
+  #   of 50 names.
+  #
+  #   A test's log is shown only once per report: when the same test
+  #   fails in several jobs, the later jobs list its name, say its log
+  #   is skipped, and don't count it toward their max_tests.
+  #
+  # - Otherwise (no format, or no failed tests found in the log, as when
+  #   the build fails before the tests run):
+  #
+  #     Last <log_lines> log lines of "<job>":
+  #     <the last log_lines lines of the job's log>
+  #
+  #   These lines end with the line that ends the step that failed (the
+  #   "##[error]Process completed with exit code" line), so the cleanup
+  #   steps after it do not hide the error.
+  #
+  # The logs of the jobs after the first max_log_jobs are left out, with
+  # a note saying how many.
+  #
+  # max_lines is a ceiling on the whole report.  It counts every line:
+  # the list of failed jobs, blank lines, headings, lists of failed
+  # tests, test names, log lines and notes.  Once the report reaches it,
+  # no more jobs are added, and the report is cut after max_lines lines,
+  # even in the middle of a test.  The report is also always cut after
+  # 20000 characters, in case of very long lines.  Reports with a few
+  # failed tests stay well under max_lines; it only cuts reports of runs
+  # with many failures in several jobs.  To get shorter reports, lower
+  # max_log_jobs, max_tests, max_test_lines and max_listed_tests first.
+  # The warnings in reports of runs that passed with warnings, and
+  # reports of patches that fail to apply, with the git am output and the
+  # diff of the conflicts, are cut the same way.
+  #
+  # So not every limit applies to every job:
+  #
+  # - max_log_jobs and max_lines apply to every report.
+  # - The errors of annotations, like those of checkpatch, are only cut
+  #   by max_lines.
+  # - Reports of patches that fail to apply are only cut by max_lines.
+  # - max_listed_tests, max_tests and max_test_lines only apply to the
+  #   workflows given a format in workflow_logs_format.
+  # - log_lines only applies to the jobs reported with the last lines of
+  #   their log.
+  max_log_jobs: 3
+  max_listed_tests: 50
+  max_tests: 4
+  max_test_lines: 25
   log_lines: 25
-  max_log_jobs: 5
+  max_lines: 300
 
   # Right-hand side of generated Message-IDs.  Empty means the domain
   # of the LEADTEST_SMTP_USERNAME address.
@@ -370,9 +479,14 @@ workflows:
   # annotations with this title, e.g. from
   #   echo "::warning title=leadtest::2 lines are too long"
   # Their messages are included in the report.  This lets a workflow
-  # pass with warnings, like checkpatch in fork-workflows/.  Reading the
+  # pass with warnings, like checkpatch in fork-workflows/.  The report of
+  # a failed job carries the messages of its error annotations with this
+  # title, e.g. from
+  #   echo "::error title=leadtest::ERROR: Line is too long"
+  # instead of its log.  Either way the messages are cut to
+  # report.max_lines lines and 20000 characters.  Reading the
   # annotations needs the Checks permission of the GitHub App (see
-  # SETUP.rst).  Empty disables it.
+  # SETUP.rst).  Empty disables both.
   warning_annotation: leadtest
 
 rechecks:

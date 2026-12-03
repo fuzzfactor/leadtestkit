@@ -210,7 +210,7 @@ func (p *Pipeline) reportFinal(ctx context.Context, s *state.Series,
 	}
 	extra := r.Details
 	if hasLogs(r) {
-		logs, err := p.failureLogs(ctx, r.ID)
+		logs, err := p.failureLogs(ctx, r)
 		if err != nil {
 			attempts := 0
 			if r.Failure != nil && r.Failure.Op == "logs" {
@@ -328,7 +328,7 @@ func (p *Pipeline) reply(ctx context.Context, s *state.Series, pt *state.Patch,
 	if !ok {
 		extra = r.Details
 		if hasLogs(r) {
-			logs, err := p.failureLogs(ctx, r.ID)
+			logs, err := p.failureLogs(ctx, r)
 			if err != nil {
 				p.warnf("%s: replying without build logs: %v", patchName(pt), err)
 				logs = "Build logs are not available: " + err.Error()
@@ -527,7 +527,12 @@ func (a *mailAddress) String() string {
 
 var logTimestampRe = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z `)
 
-func (p *Pipeline) failureLogs(ctx context.Context, runID int64) (string, error) {
+// maxReportChars limits the logs in a report in case of very long lines.
+const maxReportChars = 20000
+
+func (p *Pipeline) failureLogs(ctx context.Context, r *state.Run) (string, error) {
+	runID := r.ID
+	parse := p.logParser(r.Workflow)
 	p.infof("Fetching failed-job details and log excerpts for GitHub run %d.", runID)
 	jobs, err := p.gh().Jobs(ctx, runID)
 	if err != nil {
@@ -559,34 +564,227 @@ func (p *Pipeline) failureLogs(ctx context.Context, runID int64) (string, error)
 			fmt.Fprintf(&b, "  %s: %s\n", j.Name, j.Conclusion)
 		}
 	}
-	maxJobs := p.Cfg.Report.MaxLogJobs
+	rp := p.Cfg.Report
+	omitted := 0
+	shown := map[string]bool{}
 	for i, j := range failed {
-		if i >= maxJobs {
+		if i >= rp.MaxLogJobs {
+			omitted = len(failed) - i
 			p.infof("Run %d: logs limited to %d failed jobs; omitting %d more.",
-				runID, maxJobs, len(failed)-maxJobs)
-			fmt.Fprintf(&b, "\nLogs of %d more failed jobs are not included.\n",
-				len(failed)-maxJobs)
+				runID, rp.MaxLogJobs, omitted)
 			break
 		}
-		p.infof("Fetching log tail for failed job %d (%s) in run %d.", j.ID, j.Name, runID)
+		if len(splitLines(b.String())) >= rp.MaxLines || b.Len() >= maxReportChars {
+			omitted = len(failed) - i
+			p.infof("Run %d: report is full; omitting the logs of %d more failed jobs.",
+				runID, omitted)
+			break
+		}
+		errors, err := p.errorAnnotations(ctx, runID, j)
+		if err != nil {
+			return "", err
+		}
+		if errors != "" {
+			fmt.Fprintf(&b, "\nErrors of %q:\n%s\n", j.Name, errors)
+			continue
+		}
+		p.infof("Fetching log for failed job %d (%s) in run %d.", j.ID, j.Name, runID)
 		log, err := p.gh().JobLog(ctx, j.ID)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "\nLast %d log lines of %q:\n", p.Cfg.Report.LogLines, j.Name)
-		b.WriteString(logTail(log, p.Cfg.Report.LogLines))
-		b.WriteString("\n")
+		log = failedStep(log)
+		var tests []failedTest
+		if parse != nil {
+			tests = parse(log)
+		}
+		if len(tests) == 0 {
+			fmt.Fprintf(&b, "\nLast %d log lines of %q:\n", rp.LogLines, j.Name)
+			b.WriteString(logTail(log, rp.LogLines) + "\n")
+			continue
+		}
+		fmt.Fprintf(&b, "\nFailed tests in %q:\n", j.Name)
+		for k, t := range tests {
+			if k >= rp.MaxListedTests {
+				fmt.Fprintf(&b, "  ... %s, see the workflow run.\n",
+					plural(len(tests)-k, "more failed test"))
+				break
+			}
+			b.WriteString("  " + t.Name + "\n")
+		}
+		var withLogs []failedTest
+		var skipped []string
+		for _, t := range tests {
+			if t.Log != "" && shown[t.Name] {
+				skipped = append(skipped, t.Name)
+			} else if t.Log != "" {
+				withLogs = append(withLogs, t)
+			}
+		}
+		switch {
+		case len(skipped) == 1:
+			fmt.Fprintf(&b, "\nSkipping the log of already shown test %s.\n", skipped[0])
+		case len(skipped) > 3:
+			fmt.Fprintf(&b, "\nSkipping the logs of %d already shown tests.\n", len(skipped))
+		case len(skipped) > 1:
+			fmt.Fprintf(&b, "\nSkipping the logs of already shown tests %s.\n",
+				strings.Join(skipped, ", "))
+		}
+		for k, t := range withLogs {
+			if k == 0 {
+				b.WriteString("\n")
+			}
+			if k >= rp.MaxTests {
+				fmt.Fprintf(&b, "... %s, see the workflow run.\n",
+					plural(len(withLogs)-k, "more failed test"))
+				break
+			}
+			lg := capLog(t.Log, rp.MaxTestLines, 0)
+			if t.Tail {
+				lg = capLogEnd(t.Log, rp.MaxTestLines)
+			}
+			b.WriteString(t.Name + "\n" + lg + "\n")
+			shown[t.Name] = true
+		}
 	}
-	return b.String(), nil
+	report := capLog(b.String(), rp.MaxLines, maxReportChars) + "\n"
+	if omitted > 0 {
+		report += fmt.Sprintf("\nThe logs of %s are not included.\n",
+			plural(omitted, "more failed job"))
+	}
+	return report, nil
+}
+
+// A failedTest is a failed test found in a job log, with the part of
+// the log that tells why it failed, if any.
+type failedTest struct {
+	Name string
+	Log  string
+	// Tail keeps the end of a long Log, where it has the error, instead
+	// of its beginning.
+	Tail bool
+}
+
+// logParsers find the failed tests in a job log, cut by failedStep, for
+// each format in config.LogFormats.
+var logParsers = map[string]func(log string) []failedTest{
+	"ginkgo":   ginkgoTests,
+	"autotest": autotestTests,
+}
+
+// logParser returns the parser of the logs of workflow, or nil if
+// report.workflow_logs_format gives it none.
+func (p *Pipeline) logParser(workflow string) func(log string) []failedTest {
+	for wf, f := range p.Cfg.Report.WorkflowLogsFormat {
+		if strings.EqualFold(wf, workflow) {
+			return logParsers[f]
+		}
+	}
+	return nil
+}
+
+func splitLines(text string) []string {
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}
+
+// capLog keeps the first maxLines lines of text, and the first maxChars
+// characters if maxChars is positive, without cutting a line, and notes
+// how many lines it left out.  The result has no final newline.
+func capLog(text string, maxLines, maxChars int) string {
+	kept, more := capLines(text, maxLines, maxChars)
+	if more == 0 {
+		return kept
+	}
+	if kept != "" {
+		kept += "\n"
+	}
+	return kept + fmt.Sprintf("... %s, see the workflow run.",
+		plural(more, "more line"))
+}
+
+// capLines is capLog without the note: it returns the lines kept and
+// how many it left out.
+func capLines(text string, maxLines, maxChars int) (string, int) {
+	ls := splitLines(text)
+	keep, size := 0, 0
+	for keep < len(ls) && keep < maxLines {
+		size += len(ls[keep]) + 1
+		if maxChars > 0 && size > maxChars {
+			break
+		}
+		keep++
+	}
+	return strings.Join(ls[:keep], "\n"), len(ls) - keep
+}
+
+// stepEnds start the line that GitHub adds to a job log when a step
+// fails.
+var stepEnds = []string{
+	"##[error]Process completed with exit code",
+	"##[error]The operation was canceled",
+}
+
+// failedStep returns log up to and including the line that ends the
+// first failed step, leaving out the cleanup steps after it, or all of
+// log if no step failed.
+func failedStep(log string) string {
+	end := len(log)
+	for _, s := range stepEnds {
+		if i := strings.Index(log[:end], s); i >= 0 {
+			end = i
+		}
+	}
+	if i := strings.IndexByte(log[end:], '\n'); i >= 0 {
+		return log[:end+i+1]
+	}
+	return log
+}
+
+// lineStart returns the start of the line of text that has text[i].
+func lineStart(text string, i int) int {
+	return strings.LastIndexByte(text[:i], '\n') + 1
+}
+
+// lineEnd returns the end of the line of text that has text[i], after
+// its newline.
+func lineEnd(text string, i int) int {
+	if k := strings.IndexByte(text[i:], '\n'); k >= 0 {
+		return i + k + 1
+	}
+	return len(text)
+}
+
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// cleanLines removes the carriage returns, timestamps and color codes
+// of the lines of a job log.  The result has no final newline.
+func cleanLines(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
+	for i, l := range lines {
+		l = logTimestampRe.ReplaceAllString(strings.TrimSuffix(l, "\r"), "")
+		lines[i] = ansiRe.ReplaceAllString(l, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// logTail returns the last n lines of log, cleaned.
+// capLogEnd keeps the last maxLines lines of text and notes how many
+// lines it left out before them.  The result has no final newline.
+func capLogEnd(text string, maxLines int) string {
+	ls := splitLines(text)
+	if len(ls) <= maxLines {
+		return strings.Join(ls, "\n")
+	}
+	return fmt.Sprintf("... %s, see the workflow run.\n",
+		plural(len(ls)-maxLines, "earlier line")) +
+		strings.Join(ls[len(ls)-maxLines:], "\n")
 }
 
 func logTail(log string, n int) string {
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(log, "\r\n", "\n"), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+	log = strings.TrimRight(log, "\r\n")
+	start := len(log)
+	for k := 0; k < n && start > 0; k++ {
+		start = strings.LastIndexByte(log[:start-1], '\n') + 1
 	}
-	for i, l := range lines {
-		lines[i] = logTimestampRe.ReplaceAllString(l, "")
-	}
-	return strings.Join(lines, "\n")
+	return cleanLines(log[start:])
 }

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -107,6 +108,10 @@ type TestRepo struct {
 	GitHost      string   `yaml:"git_host"`
 }
 
+// LogFormats are the job log formats that can be given in
+// report.workflow_logs_format.
+var LogFormats = []string{"ginkgo", "autotest"}
+
 type Report struct {
 	// Style is "ovs" (patchwork state names) or "dpdk" (upper case).
 	Style string `yaml:"style"`
@@ -122,8 +127,16 @@ type Report struct {
 	// "both" or "off".
 	Pending      string `yaml:"pending"`
 	ApplySuccess bool   `yaml:"apply_success"`
-	LogLines     int    `yaml:"log_lines"`
-	MaxLogJobs   int    `yaml:"max_log_jobs"`
+	// WorkflowLogsFormat maps workflow names to the format of their job
+	// logs, one of LogFormats, to find the failed tests in them.
+	WorkflowLogsFormat map[string]string `yaml:"workflow_logs_format"`
+	// Limits on the logs in reports of failed runs.
+	MaxLogJobs     int `yaml:"max_log_jobs"`
+	MaxListedTests int `yaml:"max_listed_tests"`
+	MaxTests       int `yaml:"max_tests"`
+	MaxTestLines   int `yaml:"max_test_lines"`
+	LogLines       int `yaml:"log_lines"`
+	MaxLines       int `yaml:"max_lines"`
 	// MessageIDDomain is the right-hand side of generated Message-IDs.
 	MessageIDDomain string `yaml:"message_id_domain"`
 }
@@ -268,7 +281,8 @@ type Workflows struct {
 	// RerunJobs is "failed" (GitHub's "Re-run failed jobs") or "all".
 	RerunJobs string `yaml:"rerun_jobs"`
 	// WarningAnnotation is the title of the warning annotations that
-	// make a successful run a warning.  Empty disables the check.
+	// make a successful run a warning, and of the error annotations
+	// reported instead of the log of a failed job.  Empty disables both.
 	WarningAnnotation string `yaml:"warning_annotation"`
 }
 
@@ -323,16 +337,21 @@ func defaults() Config {
 			GitHost:      "github.com",
 		},
 		Report: Report{
-			Style:        "ovs",
-			Label:        "github-robot",
-			ApplyLabel:   "apply-robot",
-			FromName:     "LeadTestKit Robot",
-			BuildPrefix:  "github build",
-			Reply:        Reply{Mode: "on-failure"},
-			Pending:      "both",
-			ApplySuccess: true,
-			LogLines:     25,
-			MaxLogJobs:   5,
+			Style:              "ovs",
+			Label:              "github-robot",
+			ApplyLabel:         "apply-robot",
+			FromName:           "LeadTestKit Robot",
+			BuildPrefix:        "github build",
+			Reply:              Reply{Mode: "on-failure"},
+			Pending:            "both",
+			ApplySuccess:       true,
+			WorkflowLogsFormat: map[string]string{},
+			MaxLogJobs:         3,
+			MaxListedTests:     50,
+			MaxLines:           300,
+			MaxTests:           4,
+			MaxTestLines:       25,
+			LogLines:           25,
 		},
 		Archive: Archive{
 			MinDelay:       Duration(time.Second),
@@ -743,6 +762,17 @@ func (c *Config) validate() error {
 	}
 	if l.PerAuthorMaxShare <= 0 || l.PerAuthorMaxShare > 1 {
 		add("limits.per_author_max_share must be in (0, 1]")
+	}
+	rp := c.Report
+	if rp.MaxLogJobs < 1 || rp.MaxListedTests < 1 || rp.MaxLines < 1 ||
+		rp.MaxTests < 1 || rp.MaxTestLines < 1 || rp.LogLines < 1 {
+		add("report: max_log_jobs, max_listed_tests, max_lines, max_tests, " +
+			"max_test_lines and log_lines must be >= 1")
+	}
+	for wf, f := range rp.WorkflowLogsFormat {
+		if !slices.Contains(LogFormats, f) {
+			add("report: workflow_logs_format: unknown format %q for %q", f, wf)
+		}
 	}
 	if c.Runner.LoopInterval <= 0 || c.Runner.LoopDuration < 0 {
 		add("runner: loop_interval must be positive")

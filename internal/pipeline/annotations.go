@@ -5,7 +5,6 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -66,7 +65,7 @@ func (p *Pipeline) successResult(ctx context.Context, pt *state.Patch, r *state.
 	if len(msgs) == 0 {
 		return state.ResultSuccess, true
 	}
-	warnings := headLines(strings.Join(msgs, "\n"), p.Cfg.Report.LogLines)
+	warnings := capLog(strings.Join(msgs, "\n"), p.Cfg.Report.MaxLines, maxReportChars)
 	r.Details = "Warnings:\n" + warnings
 	p.noteRun(pt, wr.HTMLURL, wr.RunAttempt, "workflow-warnings",
 		"%s run %d, attempt %d passed with %s:\n%s", r.Workflow, wr.ID, wr.RunAttempt,
@@ -100,11 +99,33 @@ func (p *Pipeline) warningAnnotations(ctx context.Context, suiteID int64,
 	return msgs, nil
 }
 
-func headLines(text string, n int) string {
-	lines := strings.Split(text, "\n")
-	if len(lines) <= n {
-		return text
+// errorAnnotations returns the messages of the error annotations of a
+// failed job titled workflows.warning_annotation; a workflow uses them to
+// report only what matters, like the output of checkpatch, instead of the
+// end of its log.  It returns "" when the job has none or they cannot be
+// read for lack of permission.
+func (p *Pipeline) errorAnnotations(ctx context.Context, runID int64,
+	j gh.Job) (string, error) {
+	title := p.Cfg.Workflows.WarningAnnotation
+	if title == "" {
+		return "", nil
 	}
-	return strings.Join(lines[:n], "\n") +
-		fmt.Sprintf("\n... %d more lines, see the workflow run.", len(lines)-n)
+	// The check run of a job has the ID of the job.
+	notes, err := p.gh().Annotations(ctx, j.ID)
+	if code := httpx.StatusCode(err); code == http.StatusForbidden ||
+		code == http.StatusNotFound {
+		p.warnf("Run %d: cannot read the annotations of job %d (%s); reporting its "+
+			"log (the GitHub App needs Checks: read-only): %v", runID, j.ID, j.Name, err)
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var msgs []string
+	for _, a := range notes {
+		if a.Level == "failure" && a.Title == title {
+			msgs = append(msgs, strings.TrimRight(a.Message, "\n"))
+		}
+	}
+	return strings.Join(msgs, "\n"), nil
 }
