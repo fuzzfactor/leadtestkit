@@ -50,7 +50,7 @@ func TestWarningAnnotationMakesWarning(t *testing.T) {
 			e.gh.annotationCalls)
 	}
 	last := string(e.mail.sent[len(e.mail.sent)-2].Data)
-	if !strings.Contains(last, "|warning| pw6001") ||
+	if !strings.Contains(last, "|warning| 'Checkpatch' pw6001") ||
 		!strings.Contains(last, "WARNING: Line is 80 characters long") {
 		t.Errorf("report:\n%s", last)
 	}

@@ -38,7 +38,7 @@ func TestFullFlow(t *testing.T) {
 	// Apply results are reported for each patch.
 	subjects := e.mail.subjects()
 	if len(subjects) != 2 || !strings.HasPrefix(subjects[0],
-		"|success| pw701 [lorem-dev,1/2]") {
+		"|success| 'apply-robot' pw701 [lorem-dev,1/2]") {
 		t.Fatalf("subjects = %q", subjects)
 	}
 
@@ -75,7 +75,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("subjects = %q", subjects)
 	}
 	last := string(e.mail.sent[len(e.mail.sent)-2].Data)
-	if !strings.Contains(last, "|fail| pw702") || strings.Contains(last, "Cc:") ||
+	if !strings.Contains(last, "|fail| 'Test' pw702") || strings.Contains(last, "Cc:") ||
 		!strings.Contains(last, "lorem-job: failed at step \"make check\"") ||
 		!strings.Contains(last, "\r\nipsum error\r\n") {
 		t.Errorf("failure report:\n%s", last)
@@ -130,7 +130,7 @@ func TestApplyFailure(t *testing.T) {
 	}
 	var failMail string
 	for _, m := range e.mail.sent {
-		if strings.Contains(string(m.Data), "|fail| pw802") {
+		if strings.Contains(string(m.Data), "|fail| 'apply-robot' pw802") {
 			failMail = string(m.Data)
 		}
 	}
@@ -788,7 +788,7 @@ func TestRecheckFromArchive(t *testing.T) {
 	if len(e.mail.sent) != sent+1 {
 		t.Fatalf("sent = %d, want %d", len(e.mail.sent), sent+1)
 	}
-	if !strings.Contains(string(e.mail.sent[sent].Data), "|success| pw10001") {
+	if !strings.Contains(string(e.mail.sent[sent].Data), "|success| 'Build' pw10001") {
 		t.Errorf("recheck report:\n%s", e.mail.sent[sent].Data)
 	}
 	// The same comment does not trigger another recheck.

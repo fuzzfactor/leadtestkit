@@ -73,6 +73,9 @@ type Input struct {
 	Label       string
 	Result      string
 	Description string
+	// Workflow, when set, goes in the subject so that reports of
+	// different workflows can be told apart in a list of subjects.
+	Workflow string
 
 	PatchID    int
 	PatchName  string
@@ -114,7 +117,12 @@ func Compose(in Input) (*Email, error) {
 		subjectPrefix = SubjectPrefix
 		patchURL = strings.TrimPrefix(strings.TrimPrefix(patchURL, "https://"), "http://")
 	}
-	subject := fmt.Sprintf("%s|%s| pw%d %s", subjectPrefix, status, in.PatchID, in.PatchName)
+	workflow := ""
+	if in.Workflow != "" {
+		workflow = "'" + in.Workflow + "' "
+	}
+	subject := fmt.Sprintf("%s|%s| %spw%d %s", subjectPrefix, status, workflow,
+		in.PatchID, in.PatchName)
 
 	var h strings.Builder
 	header := func(k, v string) { fmt.Fprintf(&h, "%s: %s\r\n", k, v) }

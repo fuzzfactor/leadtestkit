@@ -464,6 +464,7 @@ func (p *Pipeline) sendReport(ctx context.Context, s *state.Series, pt *state.Pa
 		Label:       label,
 		Result:      result,
 		Description: p.description(r, result),
+		Workflow:    r.Workflow,
 		PatchID:     pt.ID,
 		PatchName:   pt.Name,
 		PatchMsgID:  pt.MsgID,
